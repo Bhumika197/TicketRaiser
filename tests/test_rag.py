@@ -1,4 +1,6 @@
-"""Unit tests for RAG similarity threshold, citation prompt, and LLM fallback."""
+"""Unit tests for RAG similarity threshold, citation prompt, Gemini errors, and Groq fallback."""
+
+import pytest
 
 from app.config import Settings
 from app.rag import (
@@ -19,6 +21,7 @@ def _dummy_settings(**overrides) -> Settings:
         gemini_model="gemini-3.1-flash-lite",
         groq_api_key="",
         groq_model="llama-3.1-8b-instant",
+        llm_timeout_seconds=30,
         embedding_model="sentence-transformers/all-MiniLM-L6-v2",
         embedding_dim=384,
         embedding_max_tokens=256,
@@ -62,6 +65,11 @@ def test_below_threshold_returns_not_found_without_calling_llm() -> None:
     assert result.cited_tickets == []
     assert result.cited_docs == []
     assert called is False
+
+
+def test_empty_query_returns_not_found() -> None:
+    result = draft_rag_reply("   ", cfg=_dummy_settings())
+    assert result.status == "not_found"
 
 
 def test_above_threshold_calls_llm_with_citations() -> None:
@@ -120,13 +128,35 @@ def test_llm_error_handled_gracefully() -> None:
 
 
 def test_generate_with_fallback_when_no_keys_set() -> None:
-    try:
+    with pytest.raises(LLMCallError) as exc_info:
         generate_with_fallback("test prompt", cfg=_dummy_settings())
-        raise AssertionError("Expected LLMCallError when no keys are configured")
-    except LLMCallError as exc:
-        msg = str(exc)
-        assert "gemini" in msg.lower()
-        assert "groq" in msg.lower()
+    msg = str(exc_info.value).lower()
+    assert "gemini" in msg
+    assert "groq" in msg
+
+
+def test_groq_fallback_invoked_when_gemini_fails() -> None:
+    calls: list[str] = []
+
+    def fake_gemini(prompt, cfg):
+        calls.append("gemini")
+        raise LLMCallError("Gemini rate limit / quota exceeded (429)")
+
+    def fake_groq(prompt, cfg):
+        calls.append("groq")
+        return ("Grounded answer citing Ticket #7.", "llama-3.1-8b-instant")
+
+    text, provider, model, warnings = generate_with_fallback(
+        "prompt",
+        cfg=_dummy_settings(gemini_api_key="k1", groq_api_key="k2"),
+        provider_dispatch={"gemini": fake_gemini, "groq": fake_groq},
+    )
+    assert calls == ["gemini", "groq"]
+    assert provider == "groq"
+    assert model == "llama-3.1-8b-instant"
+    assert "Ticket #7" in text
+    assert len(warnings) == 1
+    assert "gemini failed" in warnings[0].lower()
 
 
 def test_build_rag_prompt_contains_strict_rules() -> None:
