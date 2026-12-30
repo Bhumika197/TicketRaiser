@@ -1,0 +1,38 @@
+# Secrets — NEVER commit real credentials
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.neon
+
+# Node / Neon CLI artifacts
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Local datasets & downloads
+data/
+*.csv
+*.parquet
+*.zip
+*.tar.gz
+
+# FastEmbed / model caches
+.cache/
+fastembed_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.neon
+node_modules/
