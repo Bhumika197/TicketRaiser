@@ -1,8 +1,10 @@
 """Streamlit UI for TicketRaiser — AI-Powered IT Support Ticket Management System.
 
-Visual style: clean light-mode card dashboard (no emojis) inspired by modern
+Visual style: clean light-mode card dashboard (zero emojis) inspired by modern
 enterprise SaaS dashboards with rounded white surface cards, slate typography,
 royal blue accents, and soft semantic status pills.
+
+Entry point for local runs and Streamlit Community Cloud: app/main.py
 """
 
 from __future__ import annotations
@@ -20,8 +22,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.config import load_settings  # noqa: E402
 from app.db import DatabaseConfigError, get_db_size_report  # noqa: E402
+from app.radar import (  # noqa: E402
+    DEMO_BATCH_TAG,
+    cleanup_login_demo_tickets,
+    detect_and_save_incidents,
+    get_existing_demo_ticket_ids,
+    seed_login_demo_tickets,
+)
 from app.rag import _is_placeholder, draft_rag_reply  # noqa: E402
-from app.search import search_tickets  # noqa: E402
+from app.search import find_solve_before_submit_suggestions, search_tickets  # noqa: E402
 from app.tickets import (  # noqa: E402
     NEXT_ALLOWED_STATUS,
     PRIORITIES,
@@ -32,6 +41,7 @@ from app.tickets import (  # noqa: E402
     create_ticket,
     get_ticket,
     get_ticket_stats,
+    is_meaningful_resolution,
     list_recent_tickets,
     parse_ticket_lookup_id,
     update_ticket,
@@ -45,7 +55,6 @@ st.set_page_config(
 
 CUSTOM_CSS = """
 <style>
-    /* Global canvas & typography */
     .stApp {
         background-color: #F5F7FA;
         color: #111827;
@@ -53,24 +62,22 @@ CUSTOM_CSS = """
     }
 
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 1.4rem;
         padding-bottom: 2.5rem;
-        max-width: 1220px;
+        max-width: 1240px;
     }
 
-    /* Sidebar surface */
     section[data-testid="stSidebar"] {
         background-color: #FFFFFF;
         border-right: 1px solid #E6EBF1;
     }
 
-    /* Top hero header card */
     .tr-header {
         background: #FFFFFF;
         border: 1px solid #E6EBF1;
         border-radius: 18px;
-        padding: 1.25rem 1.6rem;
-        margin-bottom: 1.15rem;
+        padding: 1.2rem 1.55rem;
+        margin-bottom: 1.1rem;
         box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
         display: flex;
         align-items: center;
@@ -87,7 +94,7 @@ CUSTOM_CSS = """
         line-height: 1.2;
     }
     .tr-subtitle {
-        font-size: 0.88rem;
+        font-size: 0.87rem;
         color: #6B7280;
         margin: 0.25rem 0 0 0;
     }
@@ -98,17 +105,24 @@ CUSTOM_CSS = """
         align-items: center;
     }
 
-    /* Reusable white card */
     .tr-card {
         background: #FFFFFF;
         border: 1px solid #E6EBF1;
         border-radius: 16px;
-        padding: 1.2rem 1.35rem;
-        margin-bottom: 0.9rem;
+        padding: 1.15rem 1.35rem;
+        margin-bottom: 0.85rem;
         box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
     }
+    .tr-alert-card {
+        background: #FFF7ED;
+        border: 1px solid #FED7AA;
+        border-left: 5px solid #EA580C;
+        border-radius: 16px;
+        padding: 1.15rem 1.35rem;
+        margin-bottom: 0.85rem;
+    }
     .tr-card-title {
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -128,12 +142,11 @@ CUSTOM_CSS = """
         margin: 0.35rem 0 0 0;
     }
 
-    /* Semantic pills (no emojis) */
     .tr-pill {
         display: inline-block;
-        padding: 0.24rem 0.7rem;
+        padding: 0.22rem 0.68rem;
         border-radius: 999px;
-        font-size: 0.76rem;
+        font-size: 0.74rem;
         font-weight: 600;
         letter-spacing: 0.01em;
         white-space: nowrap;
@@ -144,19 +157,19 @@ CUSTOM_CSS = """
     .tr-pill-closed { background: #F1F5F9; color: #475569; border: 1px solid #E2E8F0; }
     .tr-pill-ok { background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }
     .tr-pill-warn { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
+    .tr-pill-danger { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
     .tr-pill-neutral { background: #F8FAFC; color: #334155; border: 1px solid #E2E8F0; }
 
-    /* Streamlit KPI metrics as soft rounded cards */
     div[data-testid="stMetric"] {
         background: #FFFFFF;
         border: 1px solid #E6EBF1;
         border-radius: 16px;
-        padding: 0.95rem 1.15rem;
+        padding: 0.9rem 1.1rem;
         box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
     }
     div[data-testid="stMetricLabel"] p {
         color: #6B7280 !important;
-        font-size: 0.78rem !important;
+        font-size: 0.76rem !important;
         font-weight: 600 !important;
         text-transform: uppercase;
         letter-spacing: 0.04em;
@@ -166,21 +179,21 @@ CUSTOM_CSS = """
         font-weight: 700 !important;
     }
 
-    /* Tabs styled as clean segmented pill strip */
     div[data-baseweb="tab-list"] {
         background: #FFFFFF;
         border: 1px solid #E6EBF1;
         border-radius: 14px;
-        padding: 0.3rem;
-        gap: 0.25rem;
+        padding: 0.28rem;
+        gap: 0.2rem;
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
         margin-bottom: 1rem;
+        flex-wrap: wrap;
     }
     button[data-baseweb="tab"] {
         border-radius: 10px !important;
-        padding: 0.48rem 1rem !important;
+        padding: 0.45rem 0.9rem !important;
         font-weight: 600 !important;
-        font-size: 0.87rem !important;
+        font-size: 0.85rem !important;
         color: #4B5563 !important;
         border-bottom: none !important;
     }
@@ -192,12 +205,11 @@ CUSTOM_CSS = """
         display: none !important;
     }
 
-    /* Forms & Expanders as crisp rounded cards */
     div[data-testid="stForm"] {
         background: #FFFFFF;
         border: 1px solid #E6EBF1;
         border-radius: 18px;
-        padding: 1.35rem 1.45rem;
+        padding: 1.3rem 1.4rem;
         box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
     }
     div[data-testid="stExpander"] {
@@ -208,7 +220,6 @@ CUSTOM_CSS = """
         margin-bottom: 0.5rem;
     }
 
-    /* Primary button refinement */
     button[kind="primary"] {
         border-radius: 12px !important;
         font-weight: 600 !important;
@@ -228,24 +239,16 @@ CUSTOM_CSS = """
         background-color: #FFFFFF !important;
     }
 
-    /* Inputs */
-    input, textarea {
-        border-radius: 10px !important;
-    }
-
-    /* Sidebar status list */
     .tr-sidebar-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0.42rem 0;
+        padding: 0.4rem 0;
         border-bottom: 1px solid #F1F5F9;
-        font-size: 0.83rem;
+        font-size: 0.82rem;
         color: #374151;
     }
-    .tr-sidebar-row:last-child {
-        border-bottom: none;
-    }
+    .tr-sidebar-row:last-child { border-bottom: none; }
     .tr-brand {
         font-size: 1.3rem;
         font-weight: 700;
@@ -258,8 +261,6 @@ CUSTOM_CSS = """
         color: #6B7280;
         margin-bottom: 1rem;
     }
-
-    /* Clean section titles */
     .tr-section-title {
         font-size: 1.25rem;
         font-weight: 700;
@@ -293,8 +294,7 @@ def _status_pill_html(status: str) -> str:
         "Resolved": "tr-pill-resolved",
         "Closed": "tr-pill-closed",
     }
-    cls = cls_map.get(status, "tr-pill-neutral")
-    return f'<span class="tr-pill {cls}">{_esc(status)}</span>'
+    return f'<span class="tr-pill {cls_map.get(status, "tr-pill-neutral")}">{_esc(status)}</span>'
 
 
 def _section_header(title: str, subtitle: str) -> None:
@@ -325,7 +325,7 @@ def _render_top_banner() -> None:
         <div class="tr-header">
             <div>
                 <div class="tr-title">TicketRaiser</div>
-                <div class="tr-subtitle">AI-Powered IT Support Management, Vector Search, and Grounded RAG</div>
+                <div class="tr-subtitle">AI-Powered IT Support Management, Incident Radar, and Grounded RAG</div>
             </div>
             <div class="tr-pill-row">
                 {db_pill}
@@ -350,16 +350,31 @@ def _render_ticket_card(ticket: dict) -> None:
         if ticket.get("external_id")
         else ""
     )
+    source_pill = (
+        '<span class="tr-pill tr-pill-warn">Synthetic Demo</span>'
+        if ticket.get("source") == "demo"
+        else f'<span class="tr-pill tr-pill-neutral">{_esc(ticket.get("source", "app"))}</span>'
+    )
+    sl_pill = (
+        '<span class="tr-pill tr-pill-ok">Indexed for RAG</span>'
+        if ticket.get("has_verified_solution")
+        else ""
+    )
+
     st.markdown(
         f"""
         <div class="tr-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.6rem; flex-wrap:wrap;">
                 <div style="font-size:1.15rem; font-weight:700; color:#111827;">{_esc(ticket['subject'])}</div>
-                {_status_pill_html(ticket['status'])}
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    {_status_pill_html(ticket['status'])}
+                    {source_pill}
+                    {sl_pill}
+                </div>
             </div>
             <div class="tr-card-meta" style="margin-bottom:0.8rem;">
                 Product Area: <strong>{_esc(ticket['product_area'])}</strong> &middot;
-                Source: <strong>{_esc(ticket['source'])}</strong>{ext_html}
+                Issue Type: <strong>{_esc(ticket.get('issue_type') or '-')}</strong>{ext_html}
             </div>
             <div class="tr-card-title">Description</div>
             <div style="color:#1F2937; font-size:0.95rem; line-height:1.55;">{_esc(ticket['description'])}</div>
@@ -369,20 +384,28 @@ def _render_ticket_card(ticket: dict) -> None:
     )
 
     if ticket.get("resolution_note"):
+        meaningful = is_meaningful_resolution(ticket["resolution_note"])
+        border_col = "#10B981" if meaningful else "#F59E0B"
+        label = (
+            "Resolution Note (Verified for Self-Learning)"
+            if (ticket["status"] == "Resolved" and meaningful)
+            else "Resolution Note (Not indexed as verified solution)"
+        )
         st.markdown(
             f"""
-            <div class="tr-card" style="border-left:4px solid #10B981;">
-                <div class="tr-card-title" style="color:#047857;">Resolution Note</div>
+            <div class="tr-card" style="border-left:4px solid {border_col};">
+                <div class="tr-card-title" style="color:{border_col};">{_esc(label)}</div>
                 <div style="color:#1F2937; font-size:0.95rem; line-height:1.55;">{_esc(ticket['resolution_note'])}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
     m1.caption(f"Created: {_format_ts(ticket.get('created_at'))}")
     m2.caption(f"Updated: {_format_ts(ticket.get('updated_at'))}")
-    m3.caption(
+    m3.caption(f"Resolved: {_format_ts(ticket.get('resolved_at'))}")
+    m4.caption(
         f"Vector chunks: {ticket.get('embedding_chunks', 0)} "
         f"(synced: {_format_ts(ticket.get('embedding_updated_at'))})"
     )
@@ -408,6 +431,10 @@ def _render_ticket_card(ticket: dict) -> None:
         )
     else:
         st.caption("No audit history entries logged for this imported ticket yet.")
+
+    if ticket.get("metadata"):
+        with st.expander("Additional Metadata"):
+            st.json(ticket["metadata"])
 
     with st.expander("Full Audit History", expanded=bool(ticket.get("history"))):
         history = ticket.get("history") or []
@@ -448,7 +475,7 @@ def render_sidebar() -> None:
     fb_badge = (
         '<span class="tr-pill tr-pill-ok">Ready</span>'
         if not _is_placeholder(fallback_key)
-        else '<span class="tr-pill tr-pill-neutral">Not Set</span>'
+        else '<span class="tr-pill tr-pill-neutral">Optional</span>'
     )
 
     st.sidebar.markdown(
@@ -475,12 +502,14 @@ def render_sidebar() -> None:
         stats = get_ticket_stats()
         st.sidebar.markdown(
             f"""
-            <div class="tr-card" style="padding:0.95rem 1rem; margin-top:0.8rem;">
+            <div class="tr-card" style="padding:0.95rem 1rem; margin-top:0.75rem;">
                 <div class="tr-card-title">Live Snapshot</div>
                 <div class="tr-sidebar-row"><span>Total Tickets</span><strong>{stats['total_tickets']:,}</strong></div>
                 <div class="tr-sidebar-row"><span>Next Ticket ID</span><strong>#{stats['next_ticket_id']:,}</strong></div>
                 <div class="tr-sidebar-row"><span>Ticket Vectors</span><strong>{stats['total_ticket_vectors']:,}</strong></div>
                 <div class="tr-sidebar-row"><span>KB Chunks</span><strong>{stats['total_kb_chunks']:,}</strong></div>
+                <div class="tr-sidebar-row"><span>Self-Learned</span><strong>{stats['self_learned_vectors']:,}</strong></div>
+                <div class="tr-sidebar-row"><span>Demo Tickets</span><strong>{stats['demo_tickets']:,}</strong></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -491,50 +520,217 @@ def render_sidebar() -> None:
         st.sidebar.warning(f"Stats unavailable: {exc}")
 
 
+def tab_overview() -> None:
+    _section_header(
+        "Overview Dashboard",
+        "Live metrics, distributions, filters, and storage breakdown pulled directly from Neon PostgreSQL.",
+    )
+    try:
+        stats = get_ticket_stats()
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Total Tickets", f"{stats['total_tickets']:,}")
+        c2.metric("Highest Ticket ID", f"#{stats['max_ticket_id']:,}")
+        c3.metric("Next Created ID", f"#{stats['next_ticket_id']:,}")
+        c4.metric("Self-Learned Vectors", f"{stats['self_learned_vectors']:,}")
+
+        st.markdown("#### Breakdown by Status")
+        total = max(stats["total_tickets"], 1)
+        cols = st.columns(len(STATUS_ORDER))
+        for col, st_name in zip(cols, STATUS_ORDER):
+            count = stats["by_status"].get(st_name, 0)
+            pct = (count / total) * 100
+            col.markdown(
+                f"""
+                <div class="tr-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="tr-card-title" style="margin:0;">{_esc(st_name)}</span>
+                        {_status_pill_html(st_name)}
+                    </div>
+                    <div class="tr-card-value" style="margin-top:0.55rem;">{count:,}</div>
+                    <div class="tr-card-meta">{pct:.1f}% of all tickets</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        chart_l, chart_r = st.columns(2)
+        with chart_l:
+            st.markdown("#### Priority Distribution")
+            prio_data = [
+                {"Priority": p, "Tickets": stats["by_priority"].get(p, 0)}
+                for p in PRIORITIES
+            ]
+            st.bar_chart(pd.DataFrame(prio_data).set_index("Priority"), color="#2563EB")
+        with chart_r:
+            st.markdown("#### Product Area Distribution")
+            if stats["by_area"]:
+                area_df = pd.DataFrame(
+                    [{"Product Area": k, "Tickets": v} for k, v in stats["by_area"].items()]
+                ).set_index("Product Area")
+                st.bar_chart(area_df, color="#0EA5E9")
+            else:
+                st.caption("No product area data available yet.")
+
+        st.divider()
+        st.markdown("#### Recent Tickets")
+        f1, f2, f3, f4 = st.columns(4)
+        with f1:
+            filter_status = st.selectbox("Status", ["All", *STATUS_ORDER], index=0, key="ov_status")
+        with f2:
+            filter_priority = st.selectbox("Priority", ["All", *PRIORITIES], index=0, key="ov_priority")
+        with f3:
+            area_options = ["All", *sorted(stats["by_area"].keys())] if stats["by_area"] else ["All", *PRODUCT_AREAS]
+            filter_area = st.selectbox("Product Area", area_options, index=0, key="ov_area")
+        with f4:
+            filter_source = st.selectbox("Source", ["All", "app", "kaggle", "demo"], index=0, key="ov_source")
+
+        recent = list_recent_tickets(
+            limit=30,
+            status_filter=None if filter_status == "All" else filter_status,
+            priority_filter=None if filter_priority == "All" else filter_priority,
+            product_area_filter=None if filter_area == "All" else filter_area,
+            source_filter=None if filter_source == "All" else filter_source,
+        )
+        if recent:
+            df = pd.DataFrame(
+                [
+                    {
+                        "ID": r["ticket_id"],
+                        "External ID": r["external_id"] or "-",
+                        "Subject": r["subject"],
+                        "Product Area": r["product_area"],
+                        "Priority": r["priority"],
+                        "Status": r["status"],
+                        "Assignee": r["assignee"],
+                        "Source": r["source"],
+                        "Updated At": _format_ts(r["updated_at"]),
+                    }
+                    for r in recent
+                ]
+            )
+            st.dataframe(df, use_container_width=True, hide_index=True)
+        else:
+            st.info("No tickets match the selected filters.")
+
+        with st.expander("Neon Database Storage Report"):
+            report = get_db_size_report()
+            st.write(
+                f"**Total DB Size:** {report['summary']['total_pretty']} "
+                f"({report['summary']['total_bytes'] / (1024**2):.2f} MB / 1024 MB free limit)"
+            )
+            st.dataframe(pd.DataFrame(report["tables"]), use_container_width=True, hide_index=True)
+    except DatabaseConfigError as exc:
+        st.error(str(exc))
+    except Exception as exc:
+        st.error(f"Could not load overview: {exc}")
+
+
 def tab_create() -> None:
     _section_header(
         "Create New Ticket",
-        "Assigns the next unique ID from <code>ticket_id_seq</code>, logs creation history, and indexes a vector in pgvector.",
+        "Check for existing fixes before submitting (Solve Before Submit), or create a new sequence-backed ticket indexed into pgvector.",
     )
 
-    with st.form("create_ticket_form", clear_on_submit=True):
-        col_left, col_right = st.columns([2, 1])
-        with col_left:
-            subject = st.text_input("Subject *", placeholder="e.g., Unable to sign in with MFA code")
-            description = st.text_area(
-                "Description *",
-                height=150,
-                placeholder="Describe the problem, error message, and steps tried...",
-            )
-        with col_right:
-            product_area = st.selectbox("Product Area *", PRODUCT_AREAS, index=0)
-            priority = st.selectbox("Priority *", PRIORITIES, index=1)
-            assignee = st.text_input("Assignee (optional)", placeholder="Unassigned")
-            created_by = st.text_input("Created By", value="support_agent")
+    col_left, col_right = st.columns([2, 1])
+    with col_left:
+        subject = st.text_input(
+            "Subject *",
+            placeholder="e.g., Unable to sign in with MFA verification code",
+            key="create_subject_input",
+        )
+        description = st.text_area(
+            "Description *",
+            height=140,
+            placeholder="Describe the issue, error message, and steps already tried...",
+            key="create_desc_input",
+        )
+    with col_right:
+        product_area = st.selectbox("Product Area *", PRODUCT_AREAS, index=0, key="create_area_input")
+        priority = st.selectbox("Priority *", PRIORITIES, index=1, key="create_priority_input")
+        assignee = st.text_input("Assignee (optional)", placeholder="Unassigned", key="create_assignee_input")
+        created_by = st.text_input("Created By", value="support_agent", key="create_by_input")
 
-        submitted = st.form_submit_button("Create Ticket", type="primary", use_container_width=True)
+    # Triggered Solve Before Submit (never fires on every keystroke, never auto-creates a ticket)
+    btn_check, btn_submit = st.columns([1, 1])
+    with btn_check:
+        check_solutions = st.button("Check Similar Solutions Before Submit", use_container_width=True)
+    with btn_submit:
+        submit_ticket = st.button("Create Ticket", type="primary", use_container_width=True)
 
-    if submitted:
+    if check_solutions:
         try:
-            with st.spinner("Saving ticket and generating FastEmbed vector..."):
-                ticket = create_ticket(
-                    subject=subject,
-                    description=description,
-                    product_area=product_area,
-                    priority=priority,
-                    assignee=assignee or None,
-                    changed_by=created_by.strip() or "support_agent",
-                )
-            st.success(
-                f"Created Ticket #{ticket['ticket_id']} "
-                f"(status: {ticket['status']}, vectors upserted: {ticket['embedding_chunks']})."
-            )
-            st.session_state["last_ticket_id"] = str(ticket["ticket_id"])
-            st.info("Switch to View Ticket or Update Ticket to inspect or advance this ticket.")
-        except (ValueError, DatabaseConfigError) as exc:
+            with st.spinner("Searching Neon vectors for similar resolved tickets and help docs..."):
+                sbs = find_solve_before_submit_suggestions(subject, description)
+            st.session_state["sbs_result"] = sbs
+        except DatabaseConfigError as exc:
             st.error(str(exc))
         except Exception as exc:
-            st.error(f"Could not create ticket: {exc}")
+            st.error(f"Could not check similar solutions: {exc}")
+
+    sbs_res = st.session_state.get("sbs_result")
+    if sbs_res:
+        st.markdown(
+            """
+            <div class="tr-card" style="border-left:4px solid #2563EB;">
+                <div class="tr-card-title" style="color:#1D4ED8;">Solve Before Submit Suggestions</div>
+                <div style="font-size:0.86rem; color:#4B5563;">
+                    Suggestions below are retrieved by semantic similarity as evidence-backed hints, not guaranteed fixes.
+                    You can still click <strong>Create Ticket</strong> if none of these solve the issue.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption(f"{sbs_res['message']} (Top similarity: {sbs_res['max_similarity']:.3f})")
+        s_t, s_d = st.columns(2)
+        with s_t:
+            st.markdown("**Similar Resolved Tickets**")
+            if not sbs_res["tickets"]:
+                st.caption("No resolved tickets exceeded the threshold.")
+            for t in sbs_res["tickets"]:
+                with st.expander(f"Ticket #{t['ticket_id']} | sim={t['similarity']:.3f}"):
+                    st.write(f"**Issue:** {t['description']}")
+                    st.success(f"Resolution: {t.get('resolution_note') or '-'}")
+        with s_d:
+            st.markdown("**Relevant Help Document Sections**")
+            if not sbs_res["docs"]:
+                st.caption("No help document chunks exceeded the threshold.")
+            for d in sbs_res["docs"]:
+                with st.expander(f"{d['doc_name']} chunk #{d['chunk_index']} | sim={d['similarity']:.3f}"):
+                    st.write(d["chunk_text"])
+
+    if submit_ticket:
+        dedupe_sig = f"{subject.strip().lower()}||{description.strip().lower()}||{product_area}||{priority}"
+        if not subject.strip() or not description.strip():
+            st.error("Both Subject and Description are required.")
+        elif st.session_state.get("last_created_sig") == dedupe_sig:
+            st.warning(
+                "This exact ticket was just submitted. Change the text before submitting again "
+                "to prevent accidental duplicates."
+            )
+        else:
+            try:
+                with st.spinner("Saving ticket to Neon and generating FastEmbed vector..."):
+                    ticket = create_ticket(
+                        subject=subject,
+                        description=description,
+                        product_area=product_area,
+                        priority=priority,
+                        assignee=assignee or None,
+                        changed_by=created_by.strip() or "support_agent",
+                    )
+                st.session_state["last_created_sig"] = dedupe_sig
+                st.session_state["last_ticket_id"] = str(ticket["ticket_id"])
+                st.session_state.pop("sbs_result", None)
+                st.success(
+                    f"Created Ticket #{ticket['ticket_id']} "
+                    f"(status: {ticket['status']}, vectors upserted: {ticket['embedding_chunks']})."
+                )
+                st.info("Switch to View Ticket or Update Ticket to inspect or advance this ticket.")
+            except (ValueError, DatabaseConfigError) as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"Could not create ticket: {exc}")
 
 
 def tab_view() -> None:
@@ -573,8 +769,23 @@ def tab_view() -> None:
 
 def tab_update() -> None:
     _section_header(
-        "Update Ticket",
-        "Strict lifecycle: <strong>Open &rarr; In Progress &rarr; Resolved &rarr; Closed</strong>. Every update is logged and refreshes the ticket vector.",
+        "Update Ticket & Self-Learning",
+        "Strict lifecycle: <strong>Open &rarr; In Progress &rarr; Resolved &rarr; Closed</strong>. "
+        "Tickets resolved with meaningful resolution notes are immediately indexed to improve Semantic Search, Solve Before Submit, and RAG replies.",
+    )
+
+    st.markdown(
+        """
+        <div class="tr-card" style="border-left:4px solid #10B981; padding:0.85rem 1.15rem;">
+            <div class="tr-card-title" style="color:#047857; margin-bottom:0.2rem;">Self-Learning Knowledge Base</div>
+            <div style="font-size:0.85rem; color:#374151;">
+                When you move a ticket to <strong>Resolved</strong>, enter a concrete resolution note
+                (at least 15 characters and 3 words — placeholders like "ok" or "fixed" are rejected).
+                The vector record is updated in place (no duplicate vectors) while preserving full audit history.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     default_id = st.session_state.get("last_ticket_id", "")
@@ -616,6 +827,11 @@ def tab_update() -> None:
 
     cur_status = ticket["status"]
     allowed_next = NEXT_ALLOWED_STATUS[cur_status]
+    sl_badge = (
+        '<span class="tr-pill tr-pill-ok">RAG Verified Solution</span>'
+        if ticket.get("has_verified_solution")
+        else '<span class="tr-pill tr-pill-neutral">Not Yet Verified Solution</span>'
+    )
     st.markdown(
         f"""
         <div class="tr-card">
@@ -623,7 +839,7 @@ def tab_update() -> None:
                 <div style="font-size:1.05rem; font-weight:700; color:#111827;">
                     #{ticket['ticket_id']} &mdash; {_esc(ticket['subject'])}
                 </div>
-                {_status_pill_html(cur_status)}
+                <div style="display:flex; gap:0.4rem;">{_status_pill_html(cur_status)} {sl_badge}</div>
             </div>
             <div class="tr-card-meta">
                 Next Allowed: <strong>{_esc(allowed_next or 'None (terminal)')}</strong> &middot;
@@ -639,7 +855,6 @@ def tab_update() -> None:
         value=False,
         help="Backend validation always blocks invalid jumps even when shown in this dropdown.",
     )
-
     status_options = list(STATUS_ORDER) if allow_test_invalid else [cur_status] + ([allowed_next] if allowed_next else [])
 
     with st.form("update_ticket_form"):
@@ -655,16 +870,15 @@ def tab_update() -> None:
         note = st.text_area(
             "Progress / Audit Note",
             placeholder="Describe investigation steps, handoff reason, or update...",
-            height=90,
+            height=85,
         )
         resolution_note = st.text_area(
-            "Resolution Note (used for Resolved / Self-Learning index)",
+            "Resolution Note (required when moving to Resolved — indexed for Self-Learning)",
             value=ticket.get("resolution_note") or "",
-            placeholder="Enter the exact fix that solved the issue...",
-            height=90,
+            placeholder="Describe the concrete fix (e.g., Rotated expired SAML certificate in IdP and Admin Console SSO settings)...",
+            height=95,
         )
         changed_by = st.text_input("Updated By", value="support_agent")
-
         save = st.form_submit_button("Save Update and Refresh Vector", type="primary", use_container_width=True)
 
     if save:
@@ -686,10 +900,15 @@ def tab_update() -> None:
             if updated.get("changes_logged", 0) == 0:
                 st.info("No changes detected — ticket unchanged.")
             else:
+                rag_status = (
+                    "Indexed into RAG & Solve Before Submit as a verified solution."
+                    if updated.get("has_verified_solution")
+                    else "Vector metadata refreshed."
+                )
                 st.success(
                     f"Updated Ticket #{updated['ticket_id']} -> {updated['status']} "
                     f"({updated['changes_logged']} change(s) logged, "
-                    f"{updated['embedding_chunks']} vector chunk(s) refreshed)."
+                    f"{updated['embedding_chunks']} vector chunk(s) refreshed). {rag_status}"
                 )
                 st.rerun()
         except InvalidStatusTransitionError as exc:
@@ -740,18 +959,18 @@ def tab_search() -> None:
                     only_with_real_resolution=only_resolved,
                 )
             if not hits:
-                st.info("No matching tickets found for your filters.")
+                st.info("No matching tickets found for your query and filters. Try broadening your filters.")
                 return
 
             st.success(f"Found {len(hits)} similar ticket(s).")
             for h in hits:
                 with st.expander(
-                    f"Ticket #{h['ticket_id']}  |  Similarity: {h['similarity']:.3f}  |  "
-                    f"{h['status']}  |  {h['subject']}"
+                    f"Ticket #{h['ticket_id']} | Similarity: {h['similarity']:.3f} | "
+                    f"{h['status']} | {h['subject']}"
                 ):
                     st.markdown(
-                        f"**Product Area:** `{h['product_area']}`  |  **Priority:** `{h['priority']}`  |  "
-                        f"**Assignee:** `{h['assignee']}`  |  **Source:** `{h['source']}`"
+                        f"**Product Area:** `{h['product_area']}` | **Priority:** `{h['priority']}` | "
+                        f"**Assignee:** `{h['assignee']}` | **Source:** `{h['source']}`"
                     )
                     st.write(h["description"])
                     if h.get("resolution_note"):
@@ -766,7 +985,7 @@ def tab_rag() -> None:
     cfg = load_settings()
     _section_header(
         "RAG Reply Assistant",
-        "Retrieves similar Resolved tickets (excluding no-response closes) and overlapping Help Document chunks. Returns <strong>not found</strong> below threshold.",
+        "Retrieves similar Resolved tickets (excluding non-fix/short closes) and overlapping Help Document chunks. Returns <strong>not found</strong> below threshold.",
     )
 
     issue_text = st.text_area(
@@ -801,8 +1020,8 @@ def tab_rag() -> None:
                 )
 
             st.caption(
-                f"Top similarity: {result.max_similarity:.3f}  |  "
-                f"Threshold: {result.threshold:.2f}  |  "
+                f"Top similarity: {result.max_similarity:.3f} | "
+                f"Threshold: {result.threshold:.2f} | "
                 f"Status: {result.status}"
             )
 
@@ -814,8 +1033,18 @@ def tab_rag() -> None:
             elif result.status == "llm_error":
                 st.error(result.reply)
             else:
-                st.success(f"Drafted by {result.provider_used} ({result.model_used})")
+                st.markdown(
+                    f"""
+                    <div class="tr-pill-row" style="margin-bottom:0.6rem;">
+                        <span class="tr-pill tr-pill-ok">Provider: {_esc(result.provider_used)}</span>
+                        <span class="tr-pill tr-pill-neutral">Model: {_esc(result.model_used)}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 st.markdown(result.reply)
+                with st.expander("Copy Reply Text"):
+                    st.code(result.reply, language="markdown")
 
             if result.cited_tickets or result.cited_docs:
                 st.divider()
@@ -842,71 +1071,160 @@ def tab_rag() -> None:
             st.error(f"RAG reply failed: {exc}")
 
 
-def tab_overview() -> None:
+def tab_radar() -> None:
+    cfg = load_settings()
     _section_header(
-        "Overview & Recent Tickets",
-        "Live ticket volume, sequence state, status distribution, and Neon storage footprint.",
+        "Incident Radar",
+        "Groups semantically similar tickets arriving inside a configurable time window using real cosine similarity over 384-dim pgvector embeddings.",
     )
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        window_mins = st.slider(
+            "Time window (minutes)",
+            min_value=15,
+            max_value=1440,
+            value=int(cfg.radar_window_minutes),
+            step=15,
+        )
+    with c2:
+        min_tickets = st.slider(
+            "Minimum ticket count",
+            min_value=2,
+            max_value=10,
+            value=int(cfg.radar_min_tickets),
+        )
+    with c3:
+        sim_threshold = st.slider(
+            "Similarity threshold",
+            min_value=0.40,
+            max_value=0.95,
+            value=float(cfg.radar_similarity_threshold),
+            step=0.01,
+        )
+
+    b1, b2, b3 = st.columns([1.2, 1.3, 1.3])
+    with b1:
+        scan_clicked = st.button("Scan for Incidents", type="primary", use_container_width=True)
+    with b2:
+        demo_clicked = st.button("Seed 5 Synthetic Login Tickets", use_container_width=True)
+    with b3:
+        cleanup_clicked = st.button("Remove Synthetic Demo Tickets", use_container_width=True)
+
+    # Show current demo batch status honestly
     try:
-        stats = get_ticket_stats()
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Total Tickets", f"{stats['total_tickets']:,}")
-        c2.metric("Highest Ticket ID", f"#{stats['max_ticket_id']:,}")
-        c3.metric("Next Created ID", f"#{stats['next_ticket_id']:,}")
-        c4.metric("Ticket Vectors", f"{stats['total_ticket_vectors']:,}")
-
-        st.markdown("#### Breakdown by Status")
-        total = max(stats["total_tickets"], 1)
-        cols = st.columns(len(STATUS_ORDER))
-        for col, st_name in zip(cols, STATUS_ORDER):
-            count = stats["by_status"].get(st_name, 0)
-            pct = (count / total) * 100
-            col.markdown(
-                f"""
-                <div class="tr-card">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="tr-card-title" style="margin:0;">{_esc(st_name)}</span>
-                        {_status_pill_html(st_name)}
-                    </div>
-                    <div class="tr-card-value" style="margin-top:0.55rem;">{count:,}</div>
-                    <div class="tr-card-meta">{pct:.1f}% of all tickets</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+        demo_ids = get_existing_demo_ticket_ids(DEMO_BATCH_TAG)
+        if demo_ids:
+            st.caption(
+                f"Active synthetic demo batch (`{DEMO_BATCH_TAG}`): {len(demo_ids)} ticket(s) — "
+                f"{', '.join(f'#{i}' for i in demo_ids)}. Re-clicking seed will NOT insert duplicates."
             )
+    except Exception:
+        pass
 
-        filter_choice = st.selectbox("Filter recent tickets by status", ["All", *STATUS_ORDER], index=0)
-        recent = list_recent_tickets(limit=25, status_filter=None if filter_choice == "All" else filter_choice)
-        if recent:
-            df = pd.DataFrame(
+    if demo_clicked:
+        try:
+            with st.spinner("Creating 5 synthetic login demo tickets in Neon (idempotent)..."):
+                res = seed_login_demo_tickets()
+            if res["created"]:
+                st.success(res["message"])
+            else:
+                st.info(res["message"])
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not seed demo tickets: {exc}")
+
+    if cleanup_clicked:
+        try:
+            with st.spinner("Removing synthetic demo batch only (real tickets untouched)..."):
+                res = cleanup_login_demo_tickets()
+            st.success(res["message"])
+            st.session_state.pop("radar_scan_result", None)
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Cleanup failed: {exc}")
+
+    if scan_clicked:
+        try:
+            with st.spinner("Scanning recent ticket vectors and clustering by cosine similarity..."):
+                scan = detect_and_save_incidents(
+                    window_minutes=window_mins,
+                    min_tickets=min_tickets,
+                    similarity_threshold=sim_threshold,
+                )
+            st.session_state["radar_scan_result"] = scan
+        except DatabaseConfigError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Radar scan failed: {exc}")
+
+    scan_res = st.session_state.get("radar_scan_result")
+    if not scan_res:
+        st.info(
+            "Click Scan for Incidents to cluster recent tickets. To test live, click "
+            "Seed 5 Synthetic Login Tickets and then click Scan for Incidents."
+        )
+        return
+
+    st.caption(
+        f"Scanned {scan_res['scanned_tickets']} ticket(s) from the last {scan_res['window_minutes']} minute(s) "
+        f"| Min count: {scan_res['min_tickets']} | Similarity threshold: {scan_res['similarity_threshold']:.2f}"
+    )
+
+    incidents = scan_res["incidents"]
+    if not incidents:
+        st.success("No active incident spikes detected for the current thresholds.")
+        return
+
+    st.error(f"Incident Alert: Detected {len(incidents)} active cluster(s) of similar tickets.")
+    for idx, inc in enumerate(incidents, start=1):
+        demo_pill = (
+            '<span class="tr-pill tr-pill-warn">Contains Synthetic Demo Tickets</span>'
+            if inc["contains_demo"]
+            else '<span class="tr-pill tr-pill-danger">Active Spike</span>'
+        )
+        st.markdown(
+            f"""
+            <div class="tr-alert-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <div style="font-size:1.08rem; font-weight:700; color:#7C2D12;">
+                        Cluster #{idx}: {_esc(inc['title'])}
+                    </div>
+                    {demo_pill}
+                </div>
+                <div style="font-size:0.86rem; color:#9A3412; margin-top:0.35rem;">
+                    Affected Tickets: <strong>{inc['ticket_count']}</strong> &middot;
+                    Top Product Area: <strong>{_esc(inc['product_area'])}</strong> &middot;
+                    Avg Similarity: <strong>{inc['avg_similarity']:.3f}</strong> &middot;
+                    Window: <strong>{_esc(_format_ts(inc['first_ticket_at']))}</strong> to
+                    <strong>{_esc(_format_ts(inc['last_ticket_at']))}</strong>
+                </div>
+                <div style="font-size:0.9rem; color:#431407; margin-top:0.5rem;">
+                    Representative description: {_esc(inc['summary'])}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.expander(f"Inspect {inc['ticket_count']} ticket(s) in Cluster #{idx}"):
+            df_inc = pd.DataFrame(
                 [
                     {
-                        "ID": r["ticket_id"],
-                        "External ID": r["external_id"] or "-",
-                        "Subject": r["subject"],
-                        "Product Area": r["product_area"],
-                        "Priority": r["priority"],
-                        "Status": r["status"],
-                        "Assignee": r["assignee"],
-                        "Source": r["source"],
-                        "Updated At": _format_ts(r["updated_at"]),
+                        "ID": m["ticket_id"],
+                        "Subject": m["subject"],
+                        "Status": m["status"],
+                        "Priority": m["priority"],
+                        "Product Area": m["product_area"],
+                        "Source": m["source"],
+                        "Centroid Sim": m["similarity_score"],
+                        "Created At": _format_ts(m["created_at"]),
                     }
-                    for r in recent
+                    for m in inc["tickets"]
                 ]
             )
-            st.dataframe(df, use_container_width=True, hide_index=True)
-
-        with st.expander("Neon Database Storage Report"):
-            report = get_db_size_report()
-            st.write(
-                f"**Total DB Size:** {report['summary']['total_pretty']} "
-                f"({report['summary']['total_bytes'] / (1024**2):.2f} MB / 1024 MB free limit)"
-            )
-            st.dataframe(pd.DataFrame(report["tables"]), use_container_width=True, hide_index=True)
-    except DatabaseConfigError as exc:
-        st.error(str(exc))
-    except Exception as exc:
-        st.error(f"Could not load overview: {exc}")
+            st.dataframe(df_inc, use_container_width=True, hide_index=True)
+            for m in inc["tickets"]:
+                st.caption(f"#{m['ticket_id']}: {m['description']}")
 
 
 def main() -> None:
@@ -914,7 +1232,7 @@ def main() -> None:
     render_sidebar()
     _render_top_banner()
 
-    t_overview, t_create, t_view, t_update, t_search, t_rag = st.tabs(
+    t_overview, t_create, t_view, t_update, t_search, t_rag, t_radar = st.tabs(
         [
             "Overview",
             "Create Ticket",
@@ -922,6 +1240,7 @@ def main() -> None:
             "Update Ticket",
             "Semantic Search",
             "RAG Reply",
+            "Incident Radar",
         ]
     )
     with t_overview:
@@ -936,6 +1255,8 @@ def main() -> None:
         tab_search()
     with t_rag:
         tab_rag()
+    with t_radar:
+        tab_radar()
 
 
 if __name__ == "__main__":
