@@ -5,18 +5,20 @@ All SQL uses psycopg parameterized placeholders (%s).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
 from app.db import fetch_all
 from app.embeddings import embed_text
 
-# Known synthetic non-fix resolution discovered during Phase 2 CSV inspection
+# Known synthetic non-fix resolutions discovered during CSV inspection
 NON_ACTIONABLE_RESOLUTION_PATTERNS = (
     "no response from the customer",
     "closed without further action",
 )
+
+MIN_MEANINGFUL_RESOLUTION_CHARS = 15
 
 
 def _search_tickets_by_vector(
@@ -45,13 +47,13 @@ def _search_tickets_by_vector(
     if only_with_real_resolution:
         conditions.append("t.status = 'Resolved'")
         conditions.append("t.resolution_note IS NOT NULL")
-        conditions.append("TRIM(t.resolution_note) <> ''")
+        conditions.append("LENGTH(TRIM(t.resolution_note)) >= %s")
+        params.append(MIN_MEANINGFUL_RESOLUTION_CHARS)
         for pat in NON_ACTIONABLE_RESOLUTION_PATTERNS:
             conditions.append("LOWER(t.resolution_note) NOT LIKE %s")
             params.append(f"%{pat}%")
 
     where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    # Fetch extra candidate chunks so deduplicating by ticket_id still returns up to `limit`
     candidate_limit = max(limit * 3, 15)
     params.extend([vec_list, candidate_limit, limit])
 
@@ -210,4 +212,52 @@ def retrieve_rag_context(
         "tickets": tickets,
         "docs": docs,
         "max_similarity": max(scores) if scores else 0.0,
+    }
+
+
+def find_solve_before_submit_suggestions(
+    subject: str,
+    description: str,
+    *,
+    threshold: float = 0.42,
+    top_k_tickets: int = 4,
+    top_k_docs: int = 3,
+    retrieve_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Suggest likely fixes before a user submits a new ticket (never auto-creates).
+
+    Returns only resolved tickets with meaningful fixes and KB doc chunks above threshold.
+    """
+    combined = f"{(subject or '').strip()}\n{(description or '').strip()}".strip()
+    if len(combined) < 10:
+        return {
+            "query": combined,
+            "tickets": [],
+            "docs": [],
+            "max_similarity": 0.0,
+            "threshold": threshold,
+            "message": "Enter at least a short subject or description (10+ characters) to check for similar solutions.",
+        }
+
+    retriever = retrieve_fn or retrieve_rag_context
+    ctx = retriever(
+        combined,
+        top_k_tickets=top_k_tickets,
+        top_k_docs=top_k_docs,
+    )
+    tickets = [t for t in ctx.get("tickets", []) if float(t["similarity"]) >= threshold]
+    docs = [d for d in ctx.get("docs", []) if float(d["similarity"]) >= threshold]
+    max_sim = float(ctx.get("max_similarity", 0.0))
+
+    return {
+        "query": combined,
+        "tickets": tickets,
+        "docs": docs,
+        "max_similarity": max_sim,
+        "threshold": threshold,
+        "message": (
+            f"Found {len(tickets)} similar resolved ticket(s) and {len(docs)} help document section(s) above {threshold:.2f}."
+            if (tickets or docs)
+            else f"No resolved tickets or help docs met similarity threshold {threshold:.2f}. You can proceed to create the ticket."
+        ),
     }

@@ -1,4 +1,4 @@
-"""Ticket CRUD, sequence-backed IDs, strict status workflow, history, and vector sync.
+"""Ticket CRUD, sequence-backed IDs, strict status workflow, self-learning, and analytics.
 
 All SQL uses psycopg parameterized placeholders (%s).
 """
@@ -42,6 +42,28 @@ PRODUCT_AREAS = (
 
 PRIORITIES = ("Low", "Medium", "High", "Urgent")
 
+# Meaningless resolution placeholders rejected for verified Self-Learning knowledge
+MEANINGLESS_RESOLUTIONS = {
+    "ok",
+    "done",
+    "fixed",
+    "resolved",
+    "closed",
+    "n/a",
+    "na",
+    "none",
+    "test",
+    "sorted",
+    "working",
+    "no issue",
+    "unknown",
+}
+
+NON_FIX_SUBSTRINGS = (
+    "no response from the customer",
+    "closed without further action",
+)
+
 
 class InvalidStatusTransitionError(ValueError):
     """Raised when attempting a disallowed ticket status jump."""
@@ -49,6 +71,20 @@ class InvalidStatusTransitionError(ValueError):
 
 class TicketNotFoundError(LookupError):
     """Raised when no ticket exists for the requested ID."""
+
+
+def is_meaningful_resolution(note: str | None, min_chars: int = 15, min_words: int = 3) -> bool:
+    """Return True only when a resolution note contains useful, non-placeholder detail."""
+    cleaned = " ".join((note or "").split()).strip()
+    if len(cleaned) < min_chars:
+        return False
+    low = cleaned.lower().strip(".!?,;:")
+    if low in MEANINGLESS_RESOLUTIONS:
+        return False
+    if any(sub in low for sub in NON_FIX_SUBSTRINGS):
+        return False
+    words = [w for w in low.split() if any(ch.isalnum() for ch in w)]
+    return len(words) >= min_words
 
 
 def validate_status_transition(current_status: str, new_status: str) -> None:
@@ -115,20 +151,24 @@ def _upsert_ticket_embeddings(
     priority: str,
     status: str,
     resolution_note: str | None,
-) -> int:
-    """Embed ticket text (1 vector unless >180 words) and upsert into ticket_embeddings."""
+) -> tuple[int, bool]:
+    """Embed ticket text (1 vector unless >180 words) and upsert into ticket_embeddings.
+
+    Returns (chunk_count, has_verified_solution).
+    """
+    verified_solution = status == "Resolved" and is_meaningful_resolution(resolution_note)
     embedded_text = build_ticket_embedding_text(
         subject=subject,
         description=description,
         product_area=product_area,
         priority=priority,
         status=status,
-        resolution_note=resolution_note,
+        resolution_note=resolution_note if is_meaningful_resolution(resolution_note) else None,
     )
     chunks = chunk_ticket_text(embedded_text)
     vectors = embed_texts(chunks)
 
-    # Delete stale chunks if an update shortened the text
+    # Delete stale extra chunks if an update shortened the text (prevents duplicate vectors)
     cur.execute(
         "DELETE FROM ticket_embeddings WHERE ticket_id = %s AND chunk_index >= %s",
         (ticket_id, len(chunks)),
@@ -140,6 +180,7 @@ def _upsert_ticket_embeddings(
             "product_area": product_area,
             "priority": priority,
             "has_resolution": bool(resolution_note and resolution_note.strip()),
+            "has_verified_solution": verified_solution,
             "total_chunks": len(chunks),
             "word_count": len(chunk_str.split()),
         }
@@ -156,7 +197,7 @@ def _upsert_ticket_embeddings(
             """,
             (ticket_id, idx, chunk_str, vec.tolist(), Jsonb(emb_meta)),
         )
-    return len(chunks)
+    return len(chunks), verified_solution
 
 
 def sync_ticket_sequence() -> int:
@@ -198,13 +239,14 @@ def create_ticket(
         raise ValueError("Description is required.")
     if clean_priority not in PRIORITIES:
         raise ValueError(f"Priority must be one of: {', '.join(PRIORITIES)}.")
+    if source not in ("app", "kaggle", "demo"):
+        raise ValueError("Source must be one of: app, kaggle, demo.")
 
     meta = dict(extra_metadata or {})
     status = "Open"
 
     with get_conn() as conn:
         with conn.cursor() as cur:
-            # Always keep sequence ahead of MAX(ticket_id) before allocating
             cur.execute(
                 """
                 INSERT INTO tickets (
@@ -253,7 +295,7 @@ def create_ticket(
                 ),
             )
 
-            chunk_count = _upsert_ticket_embeddings(
+            chunk_count, verified_solution = _upsert_ticket_embeddings(
                 cur,
                 ticket_id=ticket_id,
                 subject=clean_subject,
@@ -265,6 +307,7 @@ def create_ticket(
             )
 
     ticket["embedding_chunks"] = chunk_count
+    ticket["has_verified_solution"] = verified_solution
     return ticket
 
 
@@ -283,13 +326,15 @@ def get_ticket_history(ticket_id: int) -> list[dict[str, Any]]:
 
 
 def get_ticket(ticket_id: int) -> dict[str, Any] | None:
-    """Fetch a single ticket with its embedding chunk count and full history."""
+    """Fetch a single ticket with its embedding metadata and full history."""
     row = fetch_one(
         """
         SELECT
             t.*,
             (SELECT COUNT(*) FROM ticket_embeddings te WHERE te.ticket_id = t.ticket_id) AS embedding_chunks,
-            (SELECT MAX(te.updated_at) FROM ticket_embeddings te WHERE te.ticket_id = t.ticket_id) AS embedding_updated_at
+            (SELECT MAX(te.updated_at) FROM ticket_embeddings te WHERE te.ticket_id = t.ticket_id) AS embedding_updated_at,
+            (SELECT BOOL_OR(COALESCE((te.metadata->>'has_verified_solution')::boolean, false))
+             FROM ticket_embeddings te WHERE te.ticket_id = t.ticket_id) AS has_verified_solution
         FROM tickets t
         WHERE t.ticket_id = %s
         """,
@@ -313,7 +358,7 @@ def update_ticket(
     resolution_note: str | None = None,
     changed_by: str = "support_agent",
 ) -> dict[str, Any]:
-    """Update a ticket with strict transition checks, audit logging, and vector refresh."""
+    """Update a ticket with strict transition checks, self-learning validation, audit log, and vector refresh."""
     clean_note = (note or "").strip() or None
     clean_res = (resolution_note or "").strip() or None
 
@@ -333,7 +378,9 @@ def update_ticket(
             validate_status_transition(cur_status, target_status)
 
             target_assignee = (
-                cur_assignee if new_assignee is None else (new_assignee.strip() or load_settings().default_assignee)
+                cur_assignee
+                if new_assignee is None
+                else (new_assignee.strip() or load_settings().default_assignee)
             )
             target_priority = cur_priority if new_priority is None else new_priority.strip()
             if target_priority not in PRIORITIES:
@@ -341,7 +388,14 @@ def update_ticket(
 
             target_res = clean_res if clean_res is not None else cur_res
 
-            # Collect every individual field change for the audit log
+            # Self-learning guard: resolving requires a meaningful resolution note
+            if target_status == "Resolved" and cur_status != "Resolved":
+                if not is_meaningful_resolution(target_res):
+                    raise ValueError(
+                        "A meaningful resolution note (at least 15 characters and 3 words, "
+                        "not a placeholder like 'ok' or 'fixed') is required when moving a ticket to Resolved."
+                    )
+
             changes: list[tuple[str, str | None, str | None, str | None]] = []
             if target_status != cur_status:
                 changes.append(("status", cur_status, target_status, clean_note))
@@ -351,12 +405,10 @@ def update_ticket(
                 changes.append(("priority", cur_priority, target_priority, clean_note))
             if clean_res is not None and clean_res != (cur_res or ""):
                 changes.append(("resolution_note", cur_res, clean_res, clean_note))
-            # If user added a note without changing status/assignee/priority/resolution
             if not changes and clean_note:
                 changes.append(("note", None, None, clean_note))
 
             if not changes:
-                # Nothing changed; still return current ticket cleanly
                 cur.execute(
                     "SELECT COUNT(*) AS cnt FROM ticket_embeddings WHERE ticket_id = %s",
                     (ticket_id,),
@@ -364,6 +416,9 @@ def update_ticket(
                 ticket = dict(existing)
                 ticket["embedding_chunks"] = int(cur.fetchone()["cnt"])
                 ticket["changes_logged"] = 0
+                ticket["has_verified_solution"] = (
+                    existing["status"] == "Resolved" and is_meaningful_resolution(existing["resolution_note"])
+                )
                 return ticket
 
             resolved_at_sql = "NOW()" if (target_status == "Resolved" and cur_status != "Resolved") else "resolved_at"
@@ -402,8 +457,7 @@ def update_ticket(
                     (ticket_id, field_changed, old_val, new_val, entry_note, changed_by),
                 )
 
-            # Refresh vector text + metadata on every update (powers Self-Learning on Resolve!)
-            chunk_count = _upsert_ticket_embeddings(
+            chunk_count, verified_solution = _upsert_ticket_embeddings(
                 cur,
                 ticket_id=ticket_id,
                 subject=updated["subject"],
@@ -416,37 +470,52 @@ def update_ticket(
 
     updated["embedding_chunks"] = chunk_count
     updated["changes_logged"] = len(changes)
+    updated["has_verified_solution"] = verified_solution
     return updated
 
 
-def list_recent_tickets(limit: int = 20, status_filter: str | None = None) -> list[dict[str, Any]]:
-    """Return most recently updated tickets for the overview table."""
+def list_recent_tickets(
+    limit: int = 25,
+    status_filter: str | None = None,
+    priority_filter: str | None = None,
+    product_area_filter: str | None = None,
+    source_filter: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return most recently updated tickets matching optional filters."""
+    conditions: list[str] = []
+    params: list[Any] = []
+
     if status_filter and status_filter in STATUS_ORDER:
-        return fetch_all(
-            """
-            SELECT ticket_id, external_id, subject, product_area, priority,
-                   status, assignee, source, updated_at
-            FROM tickets
-            WHERE status = %s
-            ORDER BY updated_at DESC, ticket_id DESC
-            LIMIT %s
-            """,
-            (status_filter, limit),
-        )
+        conditions.append("status = %s")
+        params.append(status_filter)
+    if priority_filter and priority_filter in PRIORITIES:
+        conditions.append("priority = %s")
+        params.append(priority_filter)
+    if product_area_filter:
+        conditions.append("product_area = %s")
+        params.append(product_area_filter)
+    if source_filter and source_filter in ("app", "kaggle", "demo"):
+        conditions.append("source = %s")
+        params.append(source_filter)
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    params.append(int(limit))
+
     return fetch_all(
-        """
+        f"""
         SELECT ticket_id, external_id, subject, product_area, priority,
-               status, assignee, source, updated_at
+               status, assignee, source, created_at, updated_at
         FROM tickets
+        {where_sql}
         ORDER BY updated_at DESC, ticket_id DESC
         LIMIT %s
         """,
-        (limit,),
+        params,
     )
 
 
 def get_ticket_stats() -> dict[str, Any]:
-    """Return counts by status, max ticket ID, and next sequence ID."""
+    """Return counts by status, priority, product area, max ticket ID, and next sequence ID."""
     totals = fetch_one(
         """
         SELECT
@@ -455,18 +524,23 @@ def get_ticket_stats() -> dict[str, Any]:
             (SELECT last_value FROM ticket_id_seq) AS seq_last_value,
             (SELECT is_called FROM ticket_id_seq) AS seq_is_called,
             (SELECT COUNT(*) FROM ticket_embeddings) AS total_ticket_vectors,
-            (SELECT COUNT(*) FROM kb_chunks) AS total_kb_chunks
+            (SELECT COUNT(*) FROM kb_chunks) AS total_kb_chunks,
+            (SELECT COUNT(*) FROM tickets WHERE source = 'demo') AS demo_tickets,
+            (SELECT COUNT(*) FROM ticket_embeddings
+             WHERE COALESCE((metadata->>'has_verified_solution')::boolean, false)) AS self_learned_vectors
         FROM tickets
         """
     )
     by_status = fetch_all(
-        """
-        SELECT status, COUNT(*) AS count
-        FROM tickets
-        GROUP BY status
-        ORDER BY status
-        """
+        "SELECT status, COUNT(*) AS count FROM tickets GROUP BY status ORDER BY status"
     )
+    by_priority = fetch_all(
+        "SELECT priority, COUNT(*) AS count FROM tickets GROUP BY priority ORDER BY priority"
+    )
+    by_area = fetch_all(
+        "SELECT product_area, COUNT(*) AS count FROM tickets GROUP BY product_area ORDER BY count DESC"
+    )
+
     last_val = int(totals["seq_last_value"])
     is_called = bool(totals["seq_is_called"])
     next_id = last_val + 1 if is_called else last_val
@@ -476,5 +550,9 @@ def get_ticket_stats() -> dict[str, Any]:
         "next_ticket_id": next_id,
         "total_ticket_vectors": int(totals["total_ticket_vectors"]),
         "total_kb_chunks": int(totals["total_kb_chunks"]),
+        "demo_tickets": int(totals["demo_tickets"]),
+        "self_learned_vectors": int(totals["self_learned_vectors"]),
         "by_status": {row["status"]: int(row["count"]) for row in by_status},
+        "by_priority": {row["priority"]: int(row["count"]) for row in by_priority},
+        "by_area": {row["product_area"]: int(row["count"]) for row in by_area},
     }

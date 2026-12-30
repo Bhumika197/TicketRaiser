@@ -46,14 +46,16 @@ def _is_placeholder(val: str) -> bool:
 
 def _call_gemini(prompt: str, cfg: Settings) -> tuple[str, str]:
     if _is_placeholder(cfg.gemini_api_key):
-        raise LLMCallError("GEMINI_API_KEY is not configured in .env / .env.local.")
+        raise LLMCallError("GEMINI_API_KEY is not configured in .env.local or Streamlit Secrets.")
     try:
         from google import genai
+        from google.genai import types
     except ImportError as exc:
         raise LLMCallError("google-genai package is not installed.") from exc
 
     try:
-        client = genai.Client(api_key=cfg.gemini_api_key)
+        http_opts = types.HttpOptions(timeout=max(int(cfg.llm_timeout_seconds), 5) * 1000)
+        client = genai.Client(api_key=cfg.gemini_api_key, http_options=http_opts)
         response = client.models.generate_content(
             model=cfg.gemini_model,
             contents=prompt,
@@ -66,21 +68,27 @@ def _call_gemini(prompt: str, cfg: Settings) -> tuple[str, str]:
         raise
     except Exception as exc:
         msg = str(exc)
-        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+        low = msg.lower()
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in low:
             raise LLMCallError(f"Gemini rate limit / quota exceeded (429): {msg[:200]}") from exc
+        if "timeout" in low or "timed out" in low:
+            raise LLMCallError(f"Gemini request timed out after {cfg.llm_timeout_seconds}s.") from exc
         raise LLMCallError(f"Gemini API error ({cfg.gemini_model}): {msg[:240]}") from exc
 
 
 def _call_groq(prompt: str, cfg: Settings) -> tuple[str, str]:
     if _is_placeholder(cfg.groq_api_key):
-        raise LLMCallError("GROQ_API_KEY is not configured in .env / .env.local.")
+        raise LLMCallError("GROQ_API_KEY is not configured in .env.local or Streamlit Secrets.")
     try:
         from groq import Groq
     except ImportError as exc:
         raise LLMCallError("groq package is not installed.") from exc
 
     try:
-        client = Groq(api_key=cfg.groq_api_key)
+        client = Groq(
+            api_key=cfg.groq_api_key,
+            timeout=float(max(int(cfg.llm_timeout_seconds), 5)),
+        )
         completion = client.chat.completions.create(
             model=cfg.groq_model,
             messages=[
@@ -104,14 +112,18 @@ def _call_groq(prompt: str, cfg: Settings) -> tuple[str, str]:
         raise
     except Exception as exc:
         msg = str(exc)
-        if "429" in msg or "rate_limit" in msg.lower():
+        low = msg.lower()
+        if "429" in msg or "rate_limit" in low:
             raise LLMCallError(f"Groq rate limit exceeded (429): {msg[:200]}") from exc
+        if "timeout" in low or "timed out" in low:
+            raise LLMCallError(f"Groq request timed out after {cfg.llm_timeout_seconds}s.") from exc
         raise LLMCallError(f"Groq API error ({cfg.groq_model}): {msg[:240]}") from exc
 
 
 def generate_with_fallback(
     prompt: str,
     cfg: Settings | None = None,
+    provider_dispatch: dict[str, Callable[[str, Settings], tuple[str, str]]] | None = None,
 ) -> tuple[str, str, str, list[str]]:
     """Try primary provider, then fallback provider.
 
@@ -124,7 +136,7 @@ def generate_with_fallback(
         if p and p not in providers:
             providers.append(p)
 
-    dispatch = {
+    dispatch = provider_dispatch or {
         "gemini": _call_gemini,
         "groq": _call_groq,
     }

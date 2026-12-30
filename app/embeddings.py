@@ -89,8 +89,9 @@ def build_ticket_embedding_text(
 @lru_cache(maxsize=1)
 def _get_model(model_name: str):
     """Lazily initialize the FastEmbed ONNX model once per process."""
-    # Disable tokenizers parallelism warning noise on some setups
+    # Keep logs clean on Windows and Streamlit Cloud
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from fastembed import TextEmbedding
 
     return TextEmbedding(model_name=model_name)
