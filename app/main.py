@@ -1,8 +1,9 @@
 """Streamlit UI for TicketRaiser — AI-Powered IT Support Ticket Management System.
 
-Visual style: clean light-mode card dashboard (zero emojis) inspired by modern
-enterprise SaaS dashboards with rounded white surface cards, slate typography,
-royal blue accents, and soft semantic status pills.
+Visual theme: inspired by Phenomenon Studio's Tabela Reservation Tracking System —
+muted warm-stone canvas (#ECEBE7 / #DAD9D6), high-contrast matte charcoal rail
+(#1C1C1B / #434343), crisp flat white cards, sharp saturated lime accents (#C6F135),
+and clean geometric grotesque typography. Zero emojis.
 
 Entry point for local runs and Streamlit Community Cloud: app/main.py
 """
@@ -55,223 +56,318 @@ st.set_page_config(
 
 CUSTOM_CSS = """
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+    /* Tabela warm-stone canvas & typography */
     .stApp {
-        background-color: #F5F7FA;
-        color: #111827;
-        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background-color: #ECEBE7;
+        color: #1C1C1B;
+        font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
     .block-container {
-        padding-top: 1.4rem;
+        padding-top: 1.35rem;
         padding-bottom: 2.5rem;
-        max-width: 1240px;
+        max-width: 1260px;
     }
 
+    /* High-contrast matte charcoal sidebar (Tabela control rail) */
     section[data-testid="stSidebar"] {
-        background-color: #FFFFFF;
-        border-right: 1px solid #E6EBF1;
+        background-color: #1C1C1B;
+        border-right: 1px solid #2D2D2A;
+    }
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] span,
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] div[data-testid="stCaptionContainer"] {
+        color: #C7C6C0 !important;
+    }
+    section[data-testid="stSidebar"] code {
+        background-color: #2A2A27 !important;
+        color: #C6F135 !important;
+        border: 1px solid #3A3A36;
+        border-radius: 6px;
+        padding: 0.1rem 0.35rem;
+    }
+    section[data-testid="stSidebar"] button {
+        background-color: #2A2A27 !important;
+        color: #F5F4F0 !important;
+        border: 1px solid #3D3D39 !important;
+        border-radius: 10px !important;
+        font-weight: 600 !important;
+    }
+    section[data-testid="stSidebar"] button:hover {
+        background-color: #C6F135 !important;
+        color: #141413 !important;
+        border-color: #C6F135 !important;
     }
 
+    /* Top editorial header card with subtle lime underline accent */
     .tr-header {
         background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 18px;
-        padding: 1.2rem 1.55rem;
+        border: 1px solid #DAD9D6;
+        border-radius: 16px;
+        padding: 1.25rem 1.65rem;
         margin-bottom: 1.1rem;
-        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 0.75rem;
+        gap: 0.85rem;
     }
     .tr-title {
-        font-size: 1.55rem;
-        font-weight: 700;
-        color: #111827;
-        letter-spacing: -0.02em;
+        font-family: "Space Grotesk", "DM Sans", sans-serif;
+        font-size: 1.85rem;
+        font-weight: 500;
+        color: #1C1C1B;
+        letter-spacing: -0.03em;
         margin: 0;
-        line-height: 1.2;
+        line-height: 1.15;
+    }
+    .tr-title-accent {
+        display: inline-block;
+        position: relative;
+        font-weight: 700;
+    }
+    .tr-title-accent::after {
+        content: "";
+        display: block;
+        height: 4px;
+        width: 100%;
+        background: #C6F135;
+        border-radius: 999px;
+        margin-top: -3px;
     }
     .tr-subtitle {
-        font-size: 0.87rem;
-        color: #6B7280;
-        margin: 0.25rem 0 0 0;
+        font-size: 0.88rem;
+        color: #5C5B57;
+        margin: 0.35rem 0 0 0;
     }
     .tr-pill-row {
         display: flex;
-        gap: 0.5rem;
+        gap: 0.45rem;
         flex-wrap: wrap;
         align-items: center;
     }
 
+    /* Architectural white cards with hairline stone borders */
     .tr-card {
         background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 16px;
+        border: 1px solid #DAD9D6;
+        border-radius: 14px;
         padding: 1.15rem 1.35rem;
         margin-bottom: 0.85rem;
-        box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+    }
+    .tr-side-card {
+        background: #252523;
+        border: 1px solid #353532;
+        border-radius: 12px;
+        padding: 0.9rem 1rem;
+        margin-bottom: 0.8rem;
+    }
+    .tr-side-card .tr-card-title {
+        color: #9A9993;
     }
     .tr-alert-card {
-        background: #FFF7ED;
-        border: 1px solid #FED7AA;
-        border-left: 5px solid #EA580C;
-        border-radius: 16px;
+        background: #FFFFFF;
+        border: 1px solid #434343;
+        border-left: 5px solid #C6F135;
+        border-radius: 14px;
         padding: 1.15rem 1.35rem;
         margin-bottom: 0.85rem;
     }
     .tr-card-title {
-        font-size: 0.78rem;
-        font-weight: 600;
+        font-size: 0.72rem;
+        font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #6B7280;
+        letter-spacing: 0.08em;
+        color: #6E6D69;
         margin: 0 0 0.45rem 0;
     }
     .tr-card-value {
-        font-size: 1.5rem;
-        font-weight: 700;
-        color: #111827;
+        font-family: "Space Grotesk", "DM Sans", sans-serif;
+        font-size: 1.65rem;
+        font-weight: 600;
+        color: #1C1C1B;
         margin: 0;
-        line-height: 1.2;
+        line-height: 1.15;
     }
     .tr-card-meta {
         font-size: 0.82rem;
-        color: #6B7280;
+        color: #6E6D69;
         margin: 0.35rem 0 0 0;
     }
 
+    /* Tabela high-contrast semantic pills (zero emojis) */
     .tr-pill {
         display: inline-block;
-        padding: 0.22rem 0.68rem;
+        padding: 0.22rem 0.7rem;
         border-radius: 999px;
-        font-size: 0.74rem;
-        font-weight: 600;
-        letter-spacing: 0.01em;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
         white-space: nowrap;
     }
-    .tr-pill-open { background: #EFF6FF; color: #1D4ED8; border: 1px solid #DBEAFE; }
-    .tr-pill-progress { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; }
-    .tr-pill-resolved { background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }
-    .tr-pill-closed { background: #F1F5F9; color: #475569; border: 1px solid #E2E8F0; }
-    .tr-pill-ok { background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }
-    .tr-pill-warn { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
-    .tr-pill-danger { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
-    .tr-pill-neutral { background: #F8FAFC; color: #334155; border: 1px solid #E2E8F0; }
+    .tr-pill-open { background: #F1FBD0; color: #2E3D00; border: 1px solid #B7DF28; }
+    .tr-pill-progress { background: #FEF3C7; color: #78350F; border: 1px solid #EAB308; }
+    .tr-pill-resolved { background: #DCFCE7; color: #14532D; border: 1px solid #22C55E; }
+    .tr-pill-closed { background: #E7E5E0; color: #434343; border: 1px solid #C6C4BE; }
+    .tr-pill-ok { background: #C6F135; color: #141413 !important; border: 1px solid #B0DC1E; }
+    .tr-pill-warn { background: #FEF3C7; color: #78350F !important; border: 1px solid #F59E0B; }
+    .tr-pill-danger { background: #1C1C1B; color: #C6F135 !important; border: 1px solid #1C1C1B; }
+    .tr-pill-neutral { background: #F4F3EF; color: #434343 !important; border: 1px solid #DAD9D6; }
+    .tr-side-card .tr-pill-neutral { background: #333330; color: #E5E4DF !important; border: 1px solid #4A4A45; }
 
+    /* KPI metric cards */
     div[data-testid="stMetric"] {
         background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 16px;
-        padding: 0.9rem 1.1rem;
-        box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+        border: 1px solid #DAD9D6;
+        border-radius: 14px;
+        padding: 0.95rem 1.15rem;
     }
     div[data-testid="stMetricLabel"] p {
-        color: #6B7280 !important;
-        font-size: 0.76rem !important;
-        font-weight: 600 !important;
+        color: #6E6D69 !important;
+        font-size: 0.72rem !important;
+        font-weight: 700 !important;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.07em;
     }
     div[data-testid="stMetricValue"] {
-        color: #111827 !important;
-        font-weight: 700 !important;
+        font-family: "Space Grotesk", "DM Sans", sans-serif !important;
+        color: #1C1C1B !important;
+        font-weight: 600 !important;
     }
 
+    /* Segmented charcoal + lime navigation tabs */
     div[data-baseweb="tab-list"] {
-        background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 14px;
-        padding: 0.28rem;
-        gap: 0.2rem;
-        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
-        margin-bottom: 1rem;
+        background: #1C1C1B;
+        border: 1px solid #1C1C1B;
+        border-radius: 12px;
+        padding: 0.3rem;
+        gap: 0.25rem;
+        margin-bottom: 1.1rem;
         flex-wrap: wrap;
     }
     button[data-baseweb="tab"] {
-        border-radius: 10px !important;
-        padding: 0.45rem 0.9rem !important;
+        border-radius: 8px !important;
+        padding: 0.48rem 0.95rem !important;
         font-weight: 600 !important;
-        font-size: 0.85rem !important;
-        color: #4B5563 !important;
+        font-size: 0.83rem !important;
+        color: #C7C6C0 !important;
         border-bottom: none !important;
+        letter-spacing: 0.01em;
+    }
+    button[data-baseweb="tab"]:hover {
+        color: #FFFFFF !important;
+        background: #2C2C29 !important;
     }
     button[data-baseweb="tab"][aria-selected="true"] {
-        background: #2563EB !important;
-        color: #FFFFFF !important;
+        background: #C6F135 !important;
+        color: #141413 !important;
+        font-weight: 700 !important;
     }
     div[data-baseweb="tab-highlight"] {
         display: none !important;
     }
 
+    /* Forms & Expanders */
     div[data-testid="stForm"] {
         background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 18px;
+        border: 1px solid #DAD9D6;
+        border-radius: 14px;
         padding: 1.3rem 1.4rem;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
     }
     div[data-testid="stExpander"] {
         background: #FFFFFF;
-        border: 1px solid #E6EBF1;
-        border-radius: 14px;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+        border: 1px solid #DAD9D6;
+        border-radius: 12px;
         margin-bottom: 0.5rem;
     }
 
+    /* Primary & secondary buttons */
     button[kind="primary"] {
-        border-radius: 12px !important;
-        font-weight: 600 !important;
-        background-color: #2563EB !important;
-        border-color: #2563EB !important;
-        box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+        background-color: #C6F135 !important;
+        color: #141413 !important;
+        border: 1px solid #A8D219 !important;
     }
     button[kind="primary"]:hover {
-        background-color: #1D4ED8 !important;
-        border-color: #1D4ED8 !important;
+        background-color: #1C1C1B !important;
+        color: #C6F135 !important;
+        border-color: #1C1C1B !important;
     }
     button[kind="secondary"] {
-        border-radius: 12px !important;
+        border-radius: 10px !important;
         font-weight: 600 !important;
-        border-color: #D1D5DB !important;
-        color: #1F2937 !important;
+        border: 1px solid #434343 !important;
+        color: #1C1C1B !important;
         background-color: #FFFFFF !important;
     }
+    button[kind="secondary"]:hover {
+        background-color: #1C1C1B !important;
+        color: #FFFFFF !important;
+    }
 
+    /* Sidebar rows & branding */
     .tr-sidebar-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0.4rem 0;
-        border-bottom: 1px solid #F1F5F9;
-        font-size: 0.82rem;
-        color: #374151;
+        padding: 0.42rem 0;
+        border-bottom: 1px solid #32322F;
+        font-size: 0.81rem;
+        color: #D7D6D1;
+    }
+    .tr-sidebar-row strong {
+        color: #FFFFFF !important;
     }
     .tr-sidebar-row:last-child { border-bottom: none; }
     .tr-brand {
-        font-size: 1.3rem;
+        font-family: "Space Grotesk", "DM Sans", sans-serif;
+        font-size: 1.45rem;
         font-weight: 700;
-        color: #111827;
-        letter-spacing: -0.02em;
+        color: #FFFFFF !important;
+        letter-spacing: -0.025em;
         margin-bottom: 0.1rem;
     }
-    .tr-brand-sub {
-        font-size: 0.8rem;
-        color: #6B7280;
-        margin-bottom: 1rem;
+    .tr-brand-dot {
+        color: #C6F135 !important;
     }
+    .tr-brand-sub {
+        font-size: 0.78rem;
+        color: #9A9993 !important;
+        margin-bottom: 1.1rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+    }
+
+    /* Editorial section headers */
     .tr-section-title {
-        font-size: 1.25rem;
-        font-weight: 700;
-        color: #111827;
-        letter-spacing: -0.015em;
+        font-family: "Space Grotesk", "DM Sans", sans-serif;
+        font-size: 1.38rem;
+        font-weight: 500;
+        color: #1C1C1B;
+        letter-spacing: -0.02em;
         margin: 0.2rem 0 0.15rem 0;
     }
     .tr-section-sub {
-        font-size: 0.88rem;
-        color: #6B7280;
+        font-size: 0.87rem;
+        color: #5C5B57;
         margin: 0 0 1rem 0;
+    }
+
+    /* Crisp table container */
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #DAD9D6;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+
+    /* Subtle divider */
+    hr {
+        border-color: #DAD9D6 !important;
     }
 </style>
 """
@@ -324,8 +420,8 @@ def _render_top_banner() -> None:
         f"""
         <div class="tr-header">
             <div>
-                <div class="tr-title">TicketRaiser</div>
-                <div class="tr-subtitle">AI-Powered IT Support Management, Incident Radar, and Grounded RAG</div>
+                <div class="tr-title"><span class="tr-title-accent">TicketRaiser</span> Operations</div>
+                <div class="tr-subtitle">AI-Powered IT Support Tracking, Incident Radar, and Grounded RAG</div>
             </div>
             <div class="tr-pill-row">
                 {db_pill}
@@ -480,9 +576,9 @@ def render_sidebar() -> None:
 
     st.sidebar.markdown(
         f"""
-        <div class="tr-brand">TicketRaiser</div>
-        <div class="tr-brand-sub">Support Operations Console</div>
-        <div class="tr-card" style="padding:0.9rem 1rem;">
+        <div class="tr-brand">TicketRaiser<span class="tr-brand-dot">.</span></div>
+        <div class="tr-brand-sub">Support Control Rail</div>
+        <div class="tr-side-card">
             <div class="tr-card-title">System Status</div>
             <div class="tr-sidebar-row"><span>Neon PostgreSQL</span>{db_badge}</div>
             <div class="tr-sidebar-row"><span>Primary ({_esc(cfg.llm_provider)})</span>{prim_badge}</div>
@@ -502,7 +598,7 @@ def render_sidebar() -> None:
         stats = get_ticket_stats()
         st.sidebar.markdown(
             f"""
-            <div class="tr-card" style="padding:0.95rem 1rem; margin-top:0.75rem;">
+            <div class="tr-side-card" style="margin-top:0.75rem;">
                 <div class="tr-card-title">Live Snapshot</div>
                 <div class="tr-sidebar-row"><span>Total Tickets</span><strong>{stats['total_tickets']:,}</strong></div>
                 <div class="tr-sidebar-row"><span>Next Ticket ID</span><strong>#{stats['next_ticket_id']:,}</strong></div>
@@ -560,14 +656,14 @@ def tab_overview() -> None:
                 {"Priority": p, "Tickets": stats["by_priority"].get(p, 0)}
                 for p in PRIORITIES
             ]
-            st.bar_chart(pd.DataFrame(prio_data).set_index("Priority"), color="#2563EB")
+            st.bar_chart(pd.DataFrame(prio_data).set_index("Priority"), color="#1C1C1B")
         with chart_r:
             st.markdown("#### Product Area Distribution")
             if stats["by_area"]:
                 area_df = pd.DataFrame(
                     [{"Product Area": k, "Tickets": v} for k, v in stats["by_area"].items()]
                 ).set_index("Product Area")
-                st.bar_chart(area_df, color="#0EA5E9")
+                st.bar_chart(area_df, color="#9CC418")
             else:
                 st.caption("No product area data available yet.")
 
@@ -671,9 +767,9 @@ def tab_create() -> None:
     if sbs_res:
         st.markdown(
             """
-            <div class="tr-card" style="border-left:4px solid #2563EB;">
-                <div class="tr-card-title" style="color:#1D4ED8;">Solve Before Submit Suggestions</div>
-                <div style="font-size:0.86rem; color:#4B5563;">
+            <div class="tr-card" style="border-left:4px solid #C6F135;">
+                <div class="tr-card-title" style="color:#434343;">Solve Before Submit Suggestions</div>
+                <div style="font-size:0.86rem; color:#5C5B57;">
                     Suggestions below are retrieved by semantic similarity as evidence-backed hints, not guaranteed fixes.
                     You can still click <strong>Create Ticket</strong> if none of these solve the issue.
                 </div>
@@ -1187,19 +1283,19 @@ def tab_radar() -> None:
             f"""
             <div class="tr-alert-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                    <div style="font-size:1.08rem; font-weight:700; color:#7C2D12;">
+                    <div style="font-size:1.08rem; font-weight:700; color:#1C1C1B;">
                         Cluster #{idx}: {_esc(inc['title'])}
                     </div>
                     {demo_pill}
                 </div>
-                <div style="font-size:0.86rem; color:#9A3412; margin-top:0.35rem;">
+                <div style="font-size:0.85rem; color:#434343; margin-top:0.35rem;">
                     Affected Tickets: <strong>{inc['ticket_count']}</strong> &middot;
                     Top Product Area: <strong>{_esc(inc['product_area'])}</strong> &middot;
                     Avg Similarity: <strong>{inc['avg_similarity']:.3f}</strong> &middot;
                     Window: <strong>{_esc(_format_ts(inc['first_ticket_at']))}</strong> to
                     <strong>{_esc(_format_ts(inc['last_ticket_at']))}</strong>
                 </div>
-                <div style="font-size:0.9rem; color:#431407; margin-top:0.5rem;">
+                <div style="font-size:0.9rem; color:#1C1C1B; margin-top:0.5rem;">
                     Representative description: {_esc(inc['summary'])}
                 </div>
             </div>
