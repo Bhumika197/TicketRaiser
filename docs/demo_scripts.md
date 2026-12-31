@@ -4,23 +4,21 @@ Each script clearly separates **real/existing records** (`kaggle` / `app`) from 
 
 ---
 
-## Demo 1: Create and Track a Ticket
-**Goal:** Show sequence-backed unique ID generation, strict lifecycle enforcement, and timestamped audit history.
+## Demo 1: Ticket Workspace, Create & Track a Ticket
+**Goal:** Show the interactive floor-plan workspace, sequence-backed unique IDs, strict lifecycle enforcement, and timestamped audit history.
 
-1. Open the **Overview** tab and note **Next Created ID** (for example `#10001`).
-2. Switch to **Create Ticket**.
-3. Enter:
+1. Open **Ticket Workspace -> All Tickets**. Hover over a white table (`T-10000`, etc.) to reveal its topic; note how chair colors reflect real response state (`Created`, `Agent Reply / Assigned`, `Resolved`, `Waiting`).
+2. Click any table (or any clickable `T-<id>` pill in the scrollable **All Tickets Directory** below) to open its dedicated **Ticket Details** page — then click **Back to All Tickets** to return.
+3. Click **Add Ticket** (or switch to **Open -> Raise New Ticket**) and enter a genuinely new issue:
    - Subject: `Cannot access analytics export button on Safari`
    - Description: `Clicking Export CSV in Safari 18 returns a blank tab with no file downloaded.`
    - Product Area: `data_export`
    - Priority: `Medium`
-4. Click **Create Ticket**. Note the new ticket ID matches **Next Created ID** from step 1.
-5. Switch to **View Ticket**, search that ID, and confirm:
-   - Status is `Open`, assignee is `Unassigned`, vector chunk count is `1`.
-   - **Full Audit History** logs the `created` entry with UTC timestamp.
-6. Switch to **Update Ticket**, load the ticket, check **Show all statuses (to test invalid-jump blocking)**, try jumping directly from `Open` to `Resolved`, and click **Save Update and Refresh Vector**.
+4. Click **Check Dataset & Submit Ticket** *(if it matches an existing KB doc/ticket, click **Not Solved — Accept & Create New Ticket Anyway** to create it)*. Note the new ID matches the next sequence number (e.g., `T-10001`).
+5. Click the newly created `T-<id>` table on the canvas to verify status `Open`, assignee `Unassigned`, and the timestamped `created` audit history row.
+6. Expand **Update Status / Assignee / Resolution Note**, check **Show all statuses (to test invalid-jump blocking)**, try jumping directly `Open -> Resolved`, and save.
    - **Expected:** Blocked with `Transition blocked: Invalid jump: 'Open' -> 'Resolved' is blocked. Next allowed status is 'In Progress'.`
-7. Move cleanly `Open -> In Progress`, assign to `Bhumika`, add note `Investigating Safari popup blocker`, and save. Confirm history updates with timestamp.
+7. Move cleanly `Open -> In Progress`, assign to `Bhumika`, add note `Investigating Safari popup blocker`, and save. Switch to the **In Progress** top pill to see it appear with a **pixelated progress timeline bar**.
 
 ---
 
@@ -89,8 +87,8 @@ Each script clearly separates **real/existing records** (`kaggle` / `app`) from 
    - Switch to **Create Ticket**.
    - Type Subject: `Users getting SAML_CLOCK_SKEW_409 on Okta login`
    - Type Description: `Enterprise SSO fails right after daylight saving time change.`
-   - Click **Check Similar Solutions Before Submit**.
-     - **Expected:** Surfaces the newly resolved ticket right at the top with its NTP clock sync resolution note and high similarity score — *before* a duplicate ticket is submitted!
+   - Click **Check Dataset & Submit Ticket** (or **Preview Similar Solutions Only**).
+     - **Expected:** Surfaces the newly resolved ticket right at the top with its NTP clock sync resolution note and high similarity score — plus a grounded Gemini answer — *before* a duplicate ticket is submitted!
 3. **Verify in RAG Reply:**
    - Ask about `SAML_CLOCK_SKEW_409` in **RAG Reply**.
    - **Expected:** Gemini cites your brand-new ticket ID directly in the drafted reply.

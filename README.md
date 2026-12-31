@@ -15,13 +15,12 @@ Support teams waste time manually searching historical tickets for repeat issues
 - Stay fully cloud-friendly on free tiers with zero local databases, Docker, or PyTorch required.
 
 ## 3. Core Features
-- **Overview Dashboard:** Live Neon KPIs, status cards, priority distribution chart, product area chart, multi-filter recent ticket table, and DB storage report.
-- **Create Ticket + Solve Before Submit:** Sequence-backed unique ticket IDs (`ticket_id_seq`), triggered semantic solution suggestions before submission, mandatory field validation, and duplicate-submit protection.
-- **View Ticket:** Search by numeric ID (`10001`) or external dataset ID (`TCKT_000001`) with full details, metadata, timestamps, self-learning verification badge, and audit history.
-- **Update Ticket + Self-Learning:** Enforces `Open -> In Progress -> Resolved -> Closed`, blocks invalid jumps, requires meaningful resolution notes when resolving (rejects placeholders like `"ok"` or `"fixed"`), refreshes vectors in place (no duplicate vectors), and immediately exposes verified fixes to Search, Solve Before Submit, and RAG.
-- **Semantic Search:** Natural-language search using `pgvector` cosine similarity with status, product area, and verified-resolution filters.
-- **RAG Reply Assistant:** Retrieves resolved tickets (excluding non-fix `"no response"` closes) and overlapping KB chunks; enforces similarity threshold (`not found` below threshold); cites exact Ticket IDs and document names; copyable draft reply; shows provider and model used; gracefully falls back from Gemini to Groq.
-- **Incident Radar:** Configurable time window, minimum ticket count, and similarity threshold; real cosine-similarity BFS clustering (not keyword/category matching); idempotent 5-ticket synthetic login demo generator and safe demo-only cleanup button.
+- **Ticket Workspace (`All Tickets`):** Editorial warm-stone floor-plan canvas (zero emojis) displaying live Neon tickets as rectangular white tables (`T-<id>`) surrounded by response-state chairs (`Created`, `Agent Reply / Assigned`, `Resolved`, `Waiting`). Hover reveals the ticket topic; clicking opens the dedicated Ticket Detail page with `Back to All Tickets`. Below the canvas sits a light warm-stone searchable, filterable **All Tickets Directory** with clickable `T-<id>` links.
+- **Open Intake Hub (`Open`):** Prominent **Raise New Ticket** panel with the **Smart Check-First-Then-Accept Gate** (searches the dataset & KB first; answers from existing data if matched, or creates the new ticket if genuinely new), live support KPIs, formal light-themed Altair charts (`Priority` & horizontal `Product Area`), active Open queue with one-click `Start Progress`, and the **Older Solved Tickets Archive**.
+- **Active Timelines (`In Progress`):** Crisp 24-block **pixelated progress timeline bars** (`Open -> In Progress -> Resolved -> Closed`) with search/priority filters and expandable quick-update controls.
+- **Instant Zero-Reload Navigation & Performance:** `psycopg_pool.ConnectionPool` + single-connection aggregate stats + short-TTL Streamlit caching cut live Neon loads from `18.71s` to `1.46s` (**12.8× faster**, ~`0.05s` cached), paired with an animated loading card displaying helpful IT support tips.
+- **Light-Mode Safe UI:** Forced light-mode inputs, dropdowns, tooltips, Altair charts, and HTML tables (`st.dataframe` replaced across the app) so OS/browser dark mode never creates dark/unreadable panels.
+- **Core AI & Admin Views (Collapsible Sidebar):** Overview Dashboard, Create/View/Update Ticket, Semantic Search, **RAG Reply Assistant** (Gemini primary + optional Groq fallback, citations, `not found` guard, copyable draft), **Incident Radar** (real cosine-similarity clustering + idempotent 5-ticket synthetic login demo + safe demo-only cleanup), and **Self-Learning** (meaningful resolution validation + instant vector refresh).
 
 ## 4. Technology Stack
 | Layer | Technology |
@@ -74,7 +73,7 @@ Neon PostgreSQL hosts both transactional and vector tables inside a single datab
 
 ## 8. Dataset Details
 - Source: Kaggle `ahsanneural/synthetic-it-support-tickets` (100,000 rows x 20 columns).
-- Current live Neon database holds **10,000 tickets + 10,000 vectors** (~42 MB / 1 GB Neon free limit; 100k projected ~350–430 MB).
+- Current live Neon database holds **10,000 tickets + 10,000 vectors + 12 KB chunks** (~43 MB / 1 GB Neon free limit; 100k projected ~350–430 MB).
 - **Data quality audit findings (from real CSV inspection):**
   - No `subject` or `assignee` column (`subject` derived from `initial_message`; `assignee` defaults to `Unassigned`).
   - `resolution_summary`: **39.89% missing**, only **9 unique templates (99.99% duplication)** — 9,982 rows are `"Ticket closed without further action after no response from the customer."`.
@@ -125,7 +124,7 @@ Neon PostgreSQL hosts both transactional and vector tables inside a single datab
 5. Click **Deploy**. The app reads `st.secrets` automatically via `app/config.py` and connects directly to Neon. On first cold start, FastEmbed downloads the lightweight (~90 MB) ONNX model into the container cache (no PyTorch).
 
 ## 12. Testing Instructions
-Run the automated test suite (mocked unit tests + FastEmbed vector check):
+Run the automated test suite (**48 passing** unit tests + FastEmbed vector check):
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests\ -v
 ```
