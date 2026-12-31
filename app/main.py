@@ -688,6 +688,15 @@ CUSTOM_CSS = """
     button[kind="secondary"]:hover { border-color: #8BAF14 !important; background-color: #F4F9E1 !important; }
 
     .tr-chart-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 14px; padding: 0.9rem 1rem 0.45rem 1rem; margin-bottom: 0.85rem; }
+    .tr-table-wrap { width: 100%; overflow-x: auto; overflow-y: auto; max-height: 440px; background: #FFFFFF; border: 1px solid #DFDED8; border-radius: 12px; }
+    .tr-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #1A1F25; background: #FFFFFF; }
+    .tr-table thead th { position: sticky; top: 0; z-index: 2; background: #F1F0EC; color: #434343; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; text-align: left; padding: 0.72rem 0.85rem; border-bottom: 1px solid #DFDED8; white-space: nowrap; }
+    .tr-table tbody tr { background: #FFFFFF; border-bottom: 1px solid #ECEBE7; transition: background 0.12s ease; }
+    .tr-table tbody tr:nth-child(even) { background: #FAF9F7; }
+    .tr-table tbody tr:hover { background: #F3F8DD; }
+    .tr-table tbody td { padding: 0.65rem 0.85rem; color: #1F2429; vertical-align: middle; }
+    .tr-table a.tr-tid-link { display: inline-block; font-weight: 700; color: #1A1F25 !important; text-decoration: none !important; background: #F1F0EC; border: 1px solid #DCDCD5; padding: 0.18rem 0.55rem; border-radius: 6px; white-space: nowrap; }
+    .tr-table a.tr-tid-link:hover { background: #C6F135; border-color: #9CC21B; color: #141413 !important; }
     .tr-sidebar-row { display: flex; justify-content: space-between; align-items: center; padding: 0.38rem 0; border-bottom: 1px solid #EFECE6; font-size: 0.8rem; color: #3A3936; }
     .tr-sidebar-row strong { color: #1A1F25 !important; }
     .tr-sidebar-row:last-child { border-bottom: none; }
@@ -753,6 +762,17 @@ def _cached_db_size_report() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 def _esc(val: object) -> str:
     return html.escape(str(val if val is not None else ""))
+
+
+def _render_light_table_html(headers: list[str], body_rows_html: list[str], max_height: int = 440) -> None:
+    """Render a crisp light warm-stone HTML table (immune to Streamlit dark-mode canvas!)."""
+    ths = "".join(f"<th>{_esc(h)}</th>" for h in headers)
+    table_html = (
+        f'<div class="tr-table-wrap" style="max-height:{max_height}px;">'
+        f'<table class="tr-table"><thead><tr>{ths}</tr></thead>'
+        f'<tbody>{"".join(body_rows_html)}</tbody></table></div>'
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
 
 
 def _format_ts(ts) -> str:
@@ -959,20 +979,24 @@ def _render_ticket_card(ticket: dict) -> None:
         if not history:
             st.caption("No history rows recorded yet. Updates made here will appear with timestamps.")
         else:
-            df_hist = pd.DataFrame(
-                [
-                    {
-                        "Timestamp": _format_ts(h["changed_at"]),
-                        "Field": h["field_changed"],
-                        "Old Value": h["old_value"] or "-",
-                        "New Value": h["new_value"] or "-",
-                        "Note": h["note"] or "-",
-                        "Changed By": h["changed_by"],
-                    }
-                    for h in history
-                ]
+            hist_rows = [
+                (
+                    f"<tr>"
+                    f"<td style='white-space:nowrap;'>{_esc(_format_ts(h['changed_at']))}</td>"
+                    f"<td><strong>{_esc(h['field_changed'])}</strong></td>"
+                    f"<td>{_esc(h['old_value'] or '-')}</td>"
+                    f"<td>{_esc(h['new_value'] or '-')}</td>"
+                    f"<td>{_esc(h['note'] or '-')}</td>"
+                    f"<td>{_esc(h['changed_by'])}</td>"
+                    f"</tr>"
+                )
+                for h in history
+            ]
+            _render_light_table_html(
+                ["Timestamp", "Field", "Old Value", "New Value", "Note", "Changed By"],
+                hist_rows,
+                max_height=300,
             )
-            st.dataframe(df_hist, use_container_width=True, hide_index=True)
 
 
 def render_sidebar() -> str:
@@ -1307,45 +1331,30 @@ def _render_all_tickets_canvas() -> None:
     if not rows:
         st.info("No tickets match your current search and filters.")
     else:
-        st.caption(f"Showing {len(rows)} matching ticket(s) (latest 100). Click any row to open its full details.")
-        df_rows = pd.DataFrame(
-            [
-                {
-                    "Ticket": f"T-{r['ticket_id']}",
-                    "Subject": r["subject"],
-                    "Status": r["status"],
-                    "Priority": r["priority"],
-                    "Product Area": r["product_area"],
-                    "Assignee": r["assignee"],
-                    "Responses": int(r["history_count"] or 0),
-                    "Source": r["source"],
-                    "Updated": _format_ts(r["updated_at"]),
-                }
-                for r in rows
-            ]
+        st.caption(f"Showing {len(rows)} matching ticket(s) (latest 100). Click any Ticket ID to open its full details.")
+        dir_rows = []
+        for r in rows:
+            tid = int(r["ticket_id"])
+            subj = (r["subject"] or "")
+            subj_disp = subj[:72] + ("..." if len(subj) > 72 else "")
+            dir_rows.append(
+                f"<tr>"
+                f"<td><a class='tr-tid-link' href='?filter=All%20Tickets&ticket_id={tid}' target='_self'>T-{tid}</a></td>"
+                f"<td>{_esc(subj_disp)}</td>"
+                f"<td>{_status_pill_html(r['status'])}</td>"
+                f"<td>{_esc(r['priority'])}</td>"
+                f"<td>{_esc(r['product_area'])}</td>"
+                f"<td>{_esc(r['assignee'])}</td>"
+                f"<td style='text-align:right;'>{int(r['history_count'] or 0)}</td>"
+                f"<td>{_esc(r['source'])}</td>"
+                f"<td style='white-space:nowrap;'>{_esc(_format_ts(r['updated_at']))}</td>"
+                f"</tr>"
+            )
+        _render_light_table_html(
+            ["Ticket", "Subject", "Status", "Priority", "Product Area", "Assignee", "Responses", "Source", "Updated"],
+            dir_rows,
+            max_height=420,
         )
-        selection_event = st.dataframe(
-            df_rows,
-            use_container_width=True,
-            hide_index=True,
-            height=380,
-            on_select="rerun",
-            selection_mode="single-row",
-            key="ws_dir_dataframe",
-        )
-        sel_rows = []
-        try:
-            sel_rows = list(selection_event.selection.rows)
-        except Exception:
-            sel_rows = []
-        if sel_rows:
-            clicked_idx = sel_rows[0]
-            if 0 <= clicked_idx < len(rows):
-                picked_id = int(rows[clicked_idx]["ticket_id"])
-                if picked_id != st.session_state.get("ws_selected_tid"):
-                    st.session_state["ws_selected_tid"] = picked_id
-                    st.query_params["ticket_id"] = str(picked_id)
-                    st.rerun()
 
         p1, p2 = st.columns([3, 1])
         with p1:
@@ -1666,7 +1675,18 @@ def tab_overview() -> None:
                 f"**Total DB Size:** {report['summary']['total_pretty']} "
                 f"({report['summary']['total_bytes'] / (1024**2):.2f} MB / 1024 MB free limit)"
             )
-            st.dataframe(pd.DataFrame(report["tables"]), use_container_width=True, hide_index=True)
+            tbl_rows = [
+                (
+                    f"<tr>"
+                    f"<td><strong>{_esc(t['table_name'])}</strong></td>"
+                    f"<td>{_esc(t['data_size'])}</td>"
+                    f"<td>{_esc(t['index_size'])}</td>"
+                    f"<td>{_esc(t['total_size'])}</td>"
+                    f"</tr>"
+                )
+                for t in report["tables"]
+            ]
+            _render_light_table_html(["Table", "Data", "Indexes", "Total"], tbl_rows, max_height=340)
     except Exception as exc:
         st.error(f"Could not load overview: {exc}")
 
@@ -2046,22 +2066,26 @@ def tab_radar() -> None:
             unsafe_allow_html=True,
         )
         with st.expander(f"Inspect {inc['ticket_count']} ticket(s) in Cluster #{idx}"):
-            df_inc = pd.DataFrame(
-                [
-                    {
-                        "ID": f"T-{m['ticket_id']}",
-                        "Subject": m["subject"],
-                        "Status": m["status"],
-                        "Priority": m["priority"],
-                        "Product Area": m["product_area"],
-                        "Source": m["source"],
-                        "Centroid Sim": m["similarity_score"],
-                        "Created At": _format_ts(m["created_at"]),
-                    }
-                    for m in inc["tickets"]
-                ]
+            inc_rows = [
+                (
+                    f"<tr>"
+                    f"<td><strong>T-{int(m['ticket_id'])}</strong></td>"
+                    f"<td>{_esc(m['subject'])}</td>"
+                    f"<td>{_status_pill_html(m['status'])}</td>"
+                    f"<td>{_esc(m['priority'])}</td>"
+                    f"<td>{_esc(m['product_area'])}</td>"
+                    f"<td>{_esc(m['source'])}</td>"
+                    f"<td style='text-align:right;'>{m['similarity_score']}</td>"
+                    f"<td style='white-space:nowrap;'>{_esc(_format_ts(m['created_at']))}</td>"
+                    f"</tr>"
+                )
+                for m in inc["tickets"]
+            ]
+            _render_light_table_html(
+                ["ID", "Subject", "Status", "Priority", "Product Area", "Source", "Centroid Sim", "Created At"],
+                inc_rows,
+                max_height=320,
             )
-            st.dataframe(df_inc, use_container_width=True, hide_index=True)
 
 
 def main() -> None:
