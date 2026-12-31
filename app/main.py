@@ -1038,6 +1038,15 @@ def render_sidebar() -> str:
     return selected_nav
 
 
+def _clear_selected_ticket() -> None:
+    """Clear selected ticket from BOTH session state and URL query params."""
+    st.session_state.pop("ws_selected_tid", None)
+    try:
+        st.query_params.pop("ticket_id", None)
+    except Exception:
+        pass
+
+
 def _render_top_pill_switcher() -> str:
     """Instant zero-reload pill navigation bar (All Tickets | Open | In Progress)."""
     if "tw_active_view" not in st.session_state:
@@ -1056,6 +1065,8 @@ def _render_top_pill_switcher() -> str:
             if col.button(label, type=btn_type, use_container_width=True, key=f"tw_pill_{label}"):
                 st.session_state["tw_active_view"] = label
                 st.query_params["filter"] = label
+                # Always reset stuck ticket detail view when switching top pills!
+                _clear_selected_ticket()
                 st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
     return active
@@ -1149,19 +1160,21 @@ def _render_all_tickets_canvas() -> None:
     Clicking a table opens the dedicated Ticket Detail view right at the top
     (no giant canvas repeated above the details!).
     """
-    selected_tid_raw = st.query_params.get("ticket_id", "")
-    selected_tid: int | None = None
-    if selected_tid_raw and str(selected_tid_raw).isdigit():
-        selected_tid = int(selected_tid_raw)
-    elif st.session_state.get("ws_selected_tid"):
+    # Sync URL query param -> session state cleanly so switching tickets never gets stuck
+    qp_tid_raw = str(st.query_params.get("ticket_id", "")).strip()
+    if qp_tid_raw.isdigit():
+        selected_tid: int | None = int(qp_tid_raw)
+        st.session_state["ws_selected_tid"] = selected_tid
+    elif st.session_state.get("ws_selected_tid") is not None:
         selected_tid = int(st.session_state["ws_selected_tid"])
+    else:
+        selected_tid = None
 
     if selected_tid is not None:
-        nav_l, nav_r = st.columns([1.4, 4.6])
+        nav_l, nav_r = st.columns([1.5, 4.5])
         with nav_l:
             if st.button("Back to All Tickets", type="primary", use_container_width=True, key="ws_back_btn"):
-                st.query_params.pop("ticket_id", None)
-                st.session_state.pop("ws_selected_tid", None)
+                _clear_selected_ticket()
                 st.rerun()
         with nav_r:
             st.caption(f"Viewing live record T-{selected_tid} from Neon PostgreSQL.")
@@ -1294,7 +1307,7 @@ def _render_all_tickets_canvas() -> None:
     if not rows:
         st.info("No tickets match your current search and filters.")
     else:
-        st.caption(f"Showing {len(rows)} matching ticket(s) (latest 100).")
+        st.caption(f"Showing {len(rows)} matching ticket(s) (latest 100). Click any row to open its full details.")
         df_rows = pd.DataFrame(
             [
                 {
@@ -1311,7 +1324,28 @@ def _render_all_tickets_canvas() -> None:
                 for r in rows
             ]
         )
-        st.dataframe(df_rows, use_container_width=True, hide_index=True, height=380)
+        selection_event = st.dataframe(
+            df_rows,
+            use_container_width=True,
+            hide_index=True,
+            height=380,
+            on_select="rerun",
+            selection_mode="single-row",
+            key="ws_dir_dataframe",
+        )
+        sel_rows = []
+        try:
+            sel_rows = list(selection_event.selection.rows)
+        except Exception:
+            sel_rows = []
+        if sel_rows:
+            clicked_idx = sel_rows[0]
+            if 0 <= clicked_idx < len(rows):
+                picked_id = int(rows[clicked_idx]["ticket_id"])
+                if picked_id != st.session_state.get("ws_selected_tid"):
+                    st.session_state["ws_selected_tid"] = picked_id
+                    st.query_params["ticket_id"] = str(picked_id)
+                    st.rerun()
 
         p1, p2 = st.columns([3, 1])
         with p1:
@@ -1640,8 +1674,8 @@ def tab_overview() -> None:
 def tab_create(compact: bool = False) -> None:
     if not compact:
         _section_header(
-            "Create New Ticket",
-            "Check for existing fixes before submitting (Solve Before Submit), or create a new sequence-backed ticket indexed into pgvector.",
+            "Create New Ticket (Smart Check-First Gate)",
+            "Searches the existing Neon dataset and help documents FIRST. If a solution already exists, answers from it before accepting a duplicate ticket; if not, creates the new ticket immediately.",
         )
 
     prefix = "ws_add" if compact else "create"
@@ -1655,76 +1689,126 @@ def tab_create(compact: bool = False) -> None:
         assignee = st.text_input("Assignee (optional)", placeholder="Unassigned", key=f"{prefix}_assignee_input")
         created_by = st.text_input("Created By", value="support_agent", key=f"{prefix}_by_input")
 
-    btn_check, btn_submit = st.columns([1, 1])
-    with btn_check:
-        check_solutions = st.button("Check Similar Solutions Before Submit", use_container_width=True, key=f"{prefix}_sbs_btn")
-    with btn_submit:
-        submit_ticket = st.button("Create Ticket", type="primary", use_container_width=True, key=f"{prefix}_submit_btn")
+    def _do_create_ticket() -> None:
+        dedupe_sig = f"{subject.strip().lower()}||{description.strip().lower()}||{product_area}||{priority}"
+        if st.session_state.get("last_created_sig") == dedupe_sig:
+            st.warning("This exact ticket was just submitted. Edit the text before submitting again.")
+            return
+        with st.spinner("Saving ticket to Neon and generating FastEmbed vector..."):
+            ticket = create_ticket(
+                subject=subject,
+                description=description,
+                product_area=product_area,
+                priority=priority,
+                assignee=assignee or None,
+                changed_by=created_by.strip() or "support_agent",
+            )
+        st.session_state["last_created_sig"] = dedupe_sig
+        st.session_state["last_ticket_id"] = str(ticket["ticket_id"])
+        st.session_state.pop(f"{prefix}_sbs_result", None)
+        st.session_state.pop(f"{prefix}_sbs_rag_reply", None)
+        st.session_state["ws_show_add"] = False
+        _invalidate_read_cache()
+        st.success(
+            f"Created Ticket T-{ticket['ticket_id']} "
+            f"(status: {ticket['status']}, vectors upserted: {ticket['embedding_chunks']})."
+        )
 
-    if check_solutions:
-        try:
-            with st.spinner("Searching Neon vectors for similar resolved tickets and help docs..."):
-                sbs = find_solve_before_submit_suggestions(subject, description)
-            st.session_state[f"{prefix}_sbs_result"] = sbs
-        except Exception as exc:
-            st.error(f"Could not check similar solutions: {exc}")
+    btn_smart, btn_check = st.columns([1.4, 1.0])
+    with btn_smart:
+        smart_submit = st.button("Check Dataset & Submit Ticket", type="primary", use_container_width=True, key=f"{prefix}_smart_submit_btn")
+    with btn_check:
+        check_only = st.button("Preview Similar Solutions Only", use_container_width=True, key=f"{prefix}_sbs_btn")
+
+    if smart_submit or check_only:
+        if not subject.strip() or not description.strip():
+            st.error("Both Subject and Description are required.")
+        else:
+            try:
+                cfg = load_settings()
+                with st.spinner("Checking existing dataset & KB vectors first..."):
+                    sbs = find_solve_before_submit_suggestions(
+                        subject,
+                        description,
+                        threshold=float(cfg.rag_similarity_threshold),
+                    )
+                has_match = bool(sbs["tickets"] or sbs["docs"])
+                if has_match:
+                    st.session_state[f"{prefix}_sbs_result"] = sbs
+                    st.session_state.pop(f"{prefix}_sbs_rag_reply", None)
+                    if smart_submit:
+                        # Automatically draft a grounded answer from existing dataset / KB!
+                        with st.spinner("Existing match found — drafting answer from dataset..."):
+                            rag_res = draft_rag_reply(
+                                f"{subject.strip()}\n{description.strip()}",
+                                threshold=float(cfg.rag_similarity_threshold),
+                            )
+                        st.session_state[f"{prefix}_sbs_rag_reply"] = rag_res
+                else:
+                    st.session_state.pop(f"{prefix}_sbs_result", None)
+                    st.session_state.pop(f"{prefix}_sbs_rag_reply", None)
+                    if smart_submit:
+                        st.info("No similar solution found in dataset — accepting and creating your new ticket!")
+                        _do_create_ticket()
+                    else:
+                        st.info(sbs["message"])
+            except Exception as exc:
+                st.error(f"Could not check dataset: {exc}")
 
     sbs_res = st.session_state.get(f"{prefix}_sbs_result")
     if sbs_res:
         st.markdown(
             '<div class="tr-card" style="border-left:4px solid #C6F135;">'
-            '<div class="tr-card-title" style="color:#434343;">Solve Before Submit Suggestions</div>'
-            '<div style="font-size:0.85rem; color:#5C5B57;">'
-            'Suggestions are evidence-backed similarity hints, not guaranteed fixes. '
-            'You can still click <strong>Create Ticket</strong> if none solve the issue.</div></div>',
+            '<div class="tr-card-title" style="color:#434343;">Existing Solution Found in Dataset</div>'
+            '<div style="font-size:0.86rem; color:#434343;">'
+            'We found matching resolved tickets / help docs before creating a duplicate ticket. '
+            'Review the answer below — only accept &amp; create a new ticket if this does not solve your issue.</div></div>',
             unsafe_allow_html=True,
         )
-        st.caption(f"{sbs_res['message']} (Top similarity: {sbs_res['max_similarity']:.3f})")
+        rag_draft = st.session_state.get(f"{prefix}_sbs_rag_reply")
+        if rag_draft and rag_draft.status == "ok":
+            st.markdown(
+                f'<div class="tr-pill-row" style="margin-bottom:0.45rem;">'
+                f'<span class="tr-pill tr-pill-ok">Answered from Dataset ({_esc(rag_draft.provider_used)})</span>'
+                f'<span class="tr-pill tr-pill-neutral">Top Similarity: {rag_draft.max_similarity:.3f}</span></div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(rag_draft.reply)
+        elif rag_draft and rag_draft.status == "llm_error":
+            st.warning(rag_draft.reply)
+
         s_t, s_d = st.columns(2)
         with s_t:
-            st.markdown("**Similar Resolved Tickets**")
+            st.markdown("**Matching Resolved Tickets**")
             if not sbs_res["tickets"]:
-                st.caption("No resolved tickets exceeded the threshold.")
+                st.caption("None met the similarity threshold.")
             for t in sbs_res["tickets"]:
                 with st.expander(f"T-{t['ticket_id']} | sim={t['similarity']:.3f}"):
                     st.write(f"**Issue:** {t['description']}")
                     st.success(f"Resolution: {t.get('resolution_note') or '-'}")
         with s_d:
-            st.markdown("**Relevant Help Document Sections**")
+            st.markdown("**Matching Help Document Chunks**")
             if not sbs_res["docs"]:
-                st.caption("No help document chunks exceeded the threshold.")
+                st.caption("None met the similarity threshold.")
             for d in sbs_res["docs"]:
                 with st.expander(f"{d['doc_name']} chunk #{d['chunk_index']} | sim={d['similarity']:.3f}"):
                     st.write(d["chunk_text"])
 
-    if submit_ticket:
-        dedupe_sig = f"{subject.strip().lower()}||{description.strip().lower()}||{product_area}||{priority}"
-        if not subject.strip() or not description.strip():
-            st.error("Both Subject and Description are required.")
-        elif st.session_state.get("last_created_sig") == dedupe_sig:
-            st.warning("This exact ticket was just submitted. Edit the text before submitting again.")
-        else:
-            try:
-                with st.spinner("Saving ticket to Neon and generating FastEmbed vector..."):
-                    ticket = create_ticket(
-                        subject=subject,
-                        description=description,
-                        product_area=product_area,
-                        priority=priority,
-                        assignee=assignee or None,
-                        changed_by=created_by.strip() or "support_agent",
-                    )
-                st.session_state["last_created_sig"] = dedupe_sig
-                st.session_state["last_ticket_id"] = str(ticket["ticket_id"])
+        c_solved, c_force = st.columns(2)
+        with c_solved:
+            if st.button("This Solved My Issue — Do Not Create Ticket", use_container_width=True, key=f"{prefix}_cancel_dup"):
                 st.session_state.pop(f"{prefix}_sbs_result", None)
-                st.session_state["ws_show_add"] = False
-                _invalidate_read_cache()
-                st.success(
-                    f"Created Ticket T-{ticket['ticket_id']} "
-                    f"(status: {ticket['status']}, vectors upserted: {ticket['embedding_chunks']})."
-                )
-            except Exception as exc:
-                st.error(f"Could not create ticket: {exc}")
+                st.session_state.pop(f"{prefix}_sbs_rag_reply", None)
+                st.success("Great — duplicate ticket avoided!")
+        with c_force:
+            if st.button("Not Solved — Accept & Create New Ticket Anyway", type="primary", use_container_width=True, key=f"{prefix}_force_create"):
+                if not subject.strip() or not description.strip():
+                    st.error("Both Subject and Description are required.")
+                else:
+                    try:
+                        _do_create_ticket()
+                    except Exception as exc:
+                        st.error(f"Could not create ticket: {exc}")
 
 
 def tab_view() -> None:
