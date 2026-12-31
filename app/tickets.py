@@ -621,31 +621,39 @@ def search_table_tickets(
 
 
 def get_ticket_stats() -> dict[str, Any]:
-    """Return counts by status, priority, product area, max ticket ID, and next sequence ID."""
-    totals = fetch_one(
-        """
-        SELECT
-            COUNT(*) AS total_tickets,
-            COALESCE(MAX(ticket_id), 0) AS max_ticket_id,
-            (SELECT last_value FROM ticket_id_seq) AS seq_last_value,
-            (SELECT is_called FROM ticket_id_seq) AS seq_is_called,
-            (SELECT COUNT(*) FROM ticket_embeddings) AS total_ticket_vectors,
-            (SELECT COUNT(*) FROM kb_chunks) AS total_kb_chunks,
-            (SELECT COUNT(*) FROM tickets WHERE source = 'demo') AS demo_tickets,
-            (SELECT COUNT(*) FROM ticket_embeddings
-             WHERE COALESCE((metadata->>'has_verified_solution')::boolean, false)) AS self_learned_vectors
-        FROM tickets
-        """
-    )
-    by_status = fetch_all(
-        "SELECT status, COUNT(*) AS count FROM tickets GROUP BY status ORDER BY status"
-    )
-    by_priority = fetch_all(
-        "SELECT priority, COUNT(*) AS count FROM tickets GROUP BY priority ORDER BY priority"
-    )
-    by_area = fetch_all(
-        "SELECT product_area, COUNT(*) AS count FROM tickets GROUP BY product_area ORDER BY count DESC"
-    )
+    """Return counts by status, priority, product area, max ticket ID, and next sequence ID.
+
+    Executes all 4 lightweight aggregates over ONE pooled connection to minimize latency.
+    """
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_tickets,
+                    COALESCE(MAX(ticket_id), 0) AS max_ticket_id,
+                    (SELECT last_value FROM ticket_id_seq) AS seq_last_value,
+                    (SELECT is_called FROM ticket_id_seq) AS seq_is_called,
+                    (SELECT COUNT(*) FROM ticket_embeddings) AS total_ticket_vectors,
+                    (SELECT COUNT(*) FROM kb_chunks) AS total_kb_chunks,
+                    (SELECT COUNT(*) FROM tickets WHERE source = 'demo') AS demo_tickets,
+                    (SELECT COUNT(*) FROM ticket_embeddings
+                     WHERE COALESCE((metadata->>'has_verified_solution')::boolean, false)) AS self_learned_vectors
+                FROM tickets
+                """
+            )
+            totals = cur.fetchone()
+
+            cur.execute("SELECT status, COUNT(*) AS count FROM tickets GROUP BY status ORDER BY status")
+            by_status = cur.fetchall()
+
+            cur.execute("SELECT priority, COUNT(*) AS count FROM tickets GROUP BY priority ORDER BY priority")
+            by_priority = cur.fetchall()
+
+            cur.execute(
+                "SELECT product_area, COUNT(*) AS count FROM tickets GROUP BY product_area ORDER BY count DESC"
+            )
+            by_area = cur.fetchall()
 
     last_val = int(totals["seq_last_value"])
     is_called = bool(totals["seq_is_called"])

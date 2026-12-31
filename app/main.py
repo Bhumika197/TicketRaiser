@@ -662,6 +662,45 @@ CUSTOM_CSS = """
 """
 
 
+def _invalidate_read_cache() -> None:
+    """Clear Streamlit data cache immediately after any write so UI stays live."""
+    st.cache_data.clear()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _cached_ticket_stats() -> dict[str, Any]:
+    return get_ticket_stats()
+
+
+@st.cache_data(ttl=45, show_spinner=False)
+def _cached_canvas_tickets(status_filter: str | None, limit: int) -> list[dict[str, Any]]:
+    return list_workspace_canvas_tickets(status_filter=status_filter, limit=limit)
+
+
+@st.cache_data(ttl=45, show_spinner=False)
+def _cached_table_tickets(
+    query: str,
+    status_filter: str | None,
+    priority_filter: str | None,
+    product_area_filter: str | None,
+    source_filter: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    return search_table_tickets(
+        query=query,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        product_area_filter=product_area_filter,
+        source_filter=source_filter,
+        limit=limit,
+    )
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _cached_db_size_report() -> dict[str, Any]:
+    return get_db_size_report()
+
+
 def _esc(val: object) -> str:
     return html.escape(str(val if val is not None else ""))
 
@@ -924,10 +963,11 @@ def render_sidebar() -> str:
     )
 
     if st.sidebar.button("Refresh Live Stats", use_container_width=True):
+        _invalidate_read_cache()
         st.rerun()
 
     try:
-        stats = get_ticket_stats()
+        stats = _cached_ticket_stats()
         st.sidebar.markdown(
             f"""
             <div class="tr-side-card">
@@ -963,7 +1003,7 @@ def view_ticket_workspace() -> None:
     db_filter = None if active_filter == "All Tickets" else active_filter
 
     try:
-        canvas_tickets = list_workspace_canvas_tickets(status_filter=db_filter, limit=len(TABLE_SLOTS))
+        canvas_tickets = _cached_canvas_tickets(db_filter, len(TABLE_SLOTS))
     except DatabaseConfigError as exc:
         st.error(str(exc))
         return
@@ -1112,7 +1152,7 @@ def view_ticket_workspace() -> None:
     with f5:
         tbl_source = st.selectbox("Source", ["All", "app", "kaggle", "demo"], index=0, key="ws_tbl_source", label_visibility="collapsed")
 
-    rows = search_table_tickets(
+    rows = _cached_table_tickets(
         query=tbl_query,
         status_filter=None if tbl_status == "All" else tbl_status,
         priority_filter=None if tbl_priority == "All" else tbl_priority,
@@ -1212,6 +1252,7 @@ def _render_inline_update_form(ticket: dict[str, Any], key_prefix: str = "upd") 
             if updated.get("changes_logged", 0) == 0:
                 st.info("No changes detected — ticket unchanged.")
             else:
+                _invalidate_read_cache()
                 rag_status = (
                     "Indexed into RAG & Solve Before Submit as a verified solution."
                     if updated.get("has_verified_solution")
@@ -1237,7 +1278,7 @@ def tab_overview() -> None:
         "Live metrics, distributions, filters, and storage breakdown pulled directly from Neon PostgreSQL.",
     )
     try:
-        stats = get_ticket_stats()
+        stats = _cached_ticket_stats()
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Total Tickets", f"{stats['total_tickets']:,}")
         c2.metric("Highest Ticket ID", f"T-{stats['max_ticket_id']:,}")
@@ -1283,7 +1324,7 @@ def tab_overview() -> None:
                 st.caption("No product area data available yet.")
 
         with st.expander("Neon Database Storage Report"):
-            report = get_db_size_report()
+            report = _cached_db_size_report()
             st.write(
                 f"**Total DB Size:** {report['summary']['total_pretty']} "
                 f"({report['summary']['total_bytes'] / (1024**2):.2f} MB / 1024 MB free limit)"
@@ -1393,6 +1434,7 @@ def tab_create(compact: bool = False) -> None:
                 st.session_state["last_ticket_id"] = str(ticket["ticket_id"])
                 st.session_state.pop(f"{prefix}_sbs_result", None)
                 st.session_state["ws_show_add"] = False
+                _invalidate_read_cache()
                 st.success(
                     f"Created Ticket T-{ticket['ticket_id']} "
                     f"(status: {ticket['status']}, vectors upserted: {ticket['embedding_chunks']})."
@@ -1666,6 +1708,7 @@ def tab_radar() -> None:
         try:
             with st.spinner("Creating 5 synthetic login demo tickets in Neon (idempotent)..."):
                 res = seed_login_demo_tickets()
+            _invalidate_read_cache()
             st.success(res["message"]) if res["created"] else st.info(res["message"])
             st.rerun()
         except Exception as exc:
@@ -1675,6 +1718,7 @@ def tab_radar() -> None:
         try:
             with st.spinner("Removing synthetic demo batch only (real tickets untouched)..."):
                 res = cleanup_login_demo_tickets()
+            _invalidate_read_cache()
             st.success(res["message"])
             st.session_state.pop("radar_scan_result", None)
             st.rerun()
