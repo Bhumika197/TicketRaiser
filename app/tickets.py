@@ -620,6 +620,39 @@ def search_table_tickets(
     )
 
 
+def list_solved_tickets_archive(limit: int = 25, only_meaningful: bool = True) -> list[dict[str, Any]]:
+    """Fetch older Resolved/Closed tickets from Neon for the archive panel."""
+    if only_meaningful:
+        return fetch_all(
+            """
+            SELECT ticket_id, external_id, subject, description, product_area,
+                   priority, status, assignee, resolution_note, source,
+                   created_at, updated_at, resolved_at
+            FROM tickets
+            WHERE status IN ('Resolved', 'Closed')
+              AND resolution_note IS NOT NULL
+              AND LENGTH(TRIM(resolution_note)) >= 15
+              AND LOWER(resolution_note) NOT LIKE %s
+              AND LOWER(resolution_note) NOT LIKE %s
+            ORDER BY COALESCE(resolved_at, updated_at) ASC, ticket_id ASC
+            LIMIT %s
+            """,
+            ("%no response from the customer%", "%closed without further action%", int(limit)),
+        )
+    return fetch_all(
+        """
+        SELECT ticket_id, external_id, subject, description, product_area,
+               priority, status, assignee, resolution_note, source,
+               created_at, updated_at, resolved_at
+        FROM tickets
+        WHERE status IN ('Resolved', 'Closed')
+        ORDER BY COALESCE(resolved_at, updated_at) ASC, ticket_id ASC
+        LIMIT %s
+        """,
+        (int(limit),),
+    )
+
+
 def get_ticket_stats() -> dict[str, Any]:
     """Return counts by status, priority, product area, max ticket ID, and next sequence ID.
 
