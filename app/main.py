@@ -1107,13 +1107,29 @@ def _clear_selected_ticket() -> None:
         pass
 
 
+def _sanitize_url_params() -> None:
+    """Consume valid ticket_id into session_state, drop invalid/stale params, keep URL clean."""
+    qp = st.query_params
+    raw_tid = str(qp.get("ticket_id", "")).strip()
+    raw_filter = str(qp.get("filter", "")).strip()
+
+    if raw_tid.isdigit():
+        st.session_state["ws_selected_tid"] = int(raw_tid)
+    if raw_filter in ("All Tickets", "Open", "In Progress") and "tw_active_view" not in st.session_state:
+        st.session_state["tw_active_view"] = raw_filter
+
+    # Strip query params so the address bar stays cleanly at https://ticketraiser.streamlit.app/
+    if len(qp) > 0:
+        try:
+            st.query_params.clear()
+        except Exception:
+            pass
+
+
 def _render_top_pill_switcher() -> str:
     """Instant zero-reload pill navigation bar (All Tickets | Open | In Progress)."""
     if "tw_active_view" not in st.session_state:
-        qp_val = str(st.query_params.get("filter", "All Tickets"))
-        st.session_state["tw_active_view"] = (
-            qp_val if qp_val in ("All Tickets", "Open", "In Progress") else "All Tickets"
-        )
+        st.session_state["tw_active_view"] = "All Tickets"
 
     active = st.session_state["tw_active_view"]
     _, center, _ = st.columns([2.2, 2.6, 2.2])
@@ -1124,8 +1140,6 @@ def _render_top_pill_switcher() -> str:
             btn_type = "primary" if active == label else "secondary"
             if col.button(label, type=btn_type, use_container_width=True, key=f"tw_pill_{label}"):
                 st.session_state["tw_active_view"] = label
-                st.query_params["filter"] = label
-                # Always reset stuck ticket detail view when switching top pills!
                 _clear_selected_ticket()
                 st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
@@ -1220,15 +1234,13 @@ def _render_all_tickets_canvas() -> None:
     Clicking a table opens the dedicated Ticket Detail view right at the top
     (no giant canvas repeated above the details!).
     """
-    # Sync URL query param -> session state cleanly so switching tickets never gets stuck
-    qp_tid_raw = str(st.query_params.get("ticket_id", "")).strip()
-    if qp_tid_raw.isdigit():
-        selected_tid: int | None = int(qp_tid_raw)
-        st.session_state["ws_selected_tid"] = selected_tid
-    elif st.session_state.get("ws_selected_tid") is not None:
-        selected_tid = int(st.session_state["ws_selected_tid"])
-    else:
-        selected_tid = None
+    # Sync & clean URL params so the address bar stays clean without losing clicked ticket state
+    _sanitize_url_params()
+    selected_tid: int | None = (
+        int(st.session_state["ws_selected_tid"])
+        if st.session_state.get("ws_selected_tid") is not None
+        else None
+    )
 
     if selected_tid is not None:
         nav_l, nav_r = st.columns([1.5, 4.5])
@@ -2079,6 +2091,13 @@ def tab_rag() -> None:
         k_docs = st.slider("Top Help Doc Chunks", 1, 6, int(cfg.rag_top_k_docs))
 
     if st.button("Draft Cited Reply", type="primary"):
+        import time as _time
+        now_s = _time.monotonic()
+        last_call = float(st.session_state.get("rag_last_call_ts", 0.0))
+        if now_s - last_call < 3.0:
+            st.warning("Please wait a couple of seconds between AI requests to respect free-tier rate limits.")
+            return
+        st.session_state["rag_last_call_ts"] = now_s
         try:
             with st.spinner("Searching knowledge base and resolved tickets..."):
                 result = draft_rag_reply(issue_text, threshold=threshold, top_k_tickets=k_tickets, top_k_docs=k_docs)
@@ -2296,6 +2315,7 @@ def tab_kb() -> None:
 
 def main() -> None:
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    _sanitize_url_params()
     selected_view = render_sidebar()
 
     if selected_view == "Ticket Workspace":

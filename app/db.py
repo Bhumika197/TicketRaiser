@@ -59,8 +59,9 @@ def _get_pool(dsn: str) -> ConnectionPool:
         _POOL = ConnectionPool(
             conninfo=dsn,
             min_size=1,
-            max_size=5,
-            timeout=20.0,
+            max_size=10,
+            timeout=15.0,
+            max_waiting=40,
             max_idle=300.0,
             check=ConnectionPool.check_connection,
             configure=_configure_conn,
