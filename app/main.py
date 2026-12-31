@@ -254,7 +254,7 @@ CUSTOM_CSS = """
         font-weight: 600 !important;
     }
     section[data-testid="stSidebar"] button:hover {
-        background-color: #8BA33E !important;
+        background-color: #C6F135 !important;
         color: #141413 !important;
         border-color: #A4CC1C !important;
     }
@@ -292,7 +292,7 @@ CUSTOM_CSS = """
         border-radius: 50%;
         border: 4px solid #DAD9D6;
         border-top-color: #1B1B1A;
-        border-right-color: #8BA33E;
+        border-right-color: #C6F135;
         animation: tr-spin 0.85s linear infinite;
         margin-bottom: 1.25rem;
     }
@@ -314,14 +314,14 @@ CUSTOM_CSS = """
     .tr-loader-bar {
         width: 38%;
         height: 100%;
-        background: linear-gradient(90deg, #1B1B1A 0%, #8BA33E 100%);
+        background: linear-gradient(90deg, #1B1B1A 0%, #C6F135 100%);
         border-radius: 999px;
         animation: tr-bar-slide 1.25s ease-in-out infinite;
     }
     .tr-loader-tip-card {
         background: #FFFFFF;
         border: 1px solid #DAD9D6;
-        border-left: 4px solid #8BA33E;
+        border-left: 4px solid #C6F135;
         border-radius: 12px;
         padding: 0.85rem 1.2rem;
         max-width: 480px;
@@ -652,22 +652,22 @@ CUSTOM_CSS = """
         border: 1px solid #DDDCD5;
         image-rendering: pixelated;
     }
-    .tp-pixel.on { background: #8BA33E; border-color: #789030; }
-    .tp-pixel.on-soft { background: #DCE6BE; border-color: #B4D734; }
+    .tp-pixel.on { background: #C6F135; border-color: #9CC21B; }
+    .tp-pixel.on-soft { background: #DFF687; border-color: #B4D734; }
     .tp-pixel.head { background: #8EB712; border-color: #70930A; }
     .tp-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
     .tp-step { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 600; color: #9A9993; }
     .tp-step.done { color: #3A3936; }
     .tp-step.current { color: #2D3D00; font-weight: 700; }
     .tp-dot { width: 9px; height: 9px; border-radius: 2px; background: #DDDCD5; border: 1px solid #C9C8C1; flex-shrink: 0; }
-    .tp-step.done .tp-dot { background: #789030; border-color: #7A9912; }
-    .tp-step.current .tp-dot { background: #8BA33E; border-color: #5C740C; }
+    .tp-step.done .tp-dot { background: #9CC21B; border-color: #7A9912; }
+    .tp-step.current .tp-dot { background: #C6F135; border-color: #5C740C; }
 
     /* Shared editorial cards & pills (clean light theme) */
     .tr-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
     .tr-warm-panel { background: #F0EFEC; border: 1px solid #E4E3DE; border-radius: 22px; padding: 1.55rem 1.8rem; margin-bottom: 1rem; }
     .tr-side-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 12px; padding: 0.85rem 0.95rem; margin-bottom: 0.8rem; }
-    .tr-alert-card { background: #FFFFFF; border: 1px solid #D5D4CE; border-left: 5px solid #8BA33E; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
+    .tr-alert-card { background: #FFFFFF; border: 1px solid #D5D4CE; border-left: 5px solid #C6F135; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
     .tr-card-title { font-size: 0.71rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #6E6D69; margin: 0 0 0.4rem 0; }
     .tr-side-card .tr-card-title { color: #6E6D69; }
     .tr-card-value { font-size: 1.6rem; font-weight: 600; color: #1C1C1B; margin: 0; line-height: 1.15; }
@@ -677,7 +677,7 @@ CUSTOM_CSS = """
     .tr-pill-progress { background: #FEF3C7; color: #78350F; border: 1px solid #EAB308; }
     .tr-pill-resolved { background: #DCFCE7; color: #14532D; border: 1px solid #22C55E; }
     .tr-pill-closed { background: #E7E5E0; color: #434343; border: 1px solid #C6C4BE; }
-    .tr-pill-ok { background: #E9F0D3; color: #364511 !important; border: 1px solid #9CB062; }
+    .tr-pill-ok { background: #C6F135; color: #141413 !important; border: 1px solid #A4CC1C; }
     .tr-pill-warn { background: #FEF3C7; color: #78350F !important; border: 1px solid #F59E0B; }
     .tr-pill-danger { background: #FEE2E2; color: #991B1B !important; border: 1px solid #FCA5A5; }
     .tr-pill-neutral { background: #F4F3EF; color: #434343 !important; border: 1px solid #DAD9D6; }
@@ -687,8 +687,8 @@ CUSTOM_CSS = """
     div[data-testid="stMetricLabel"] p { color: #6E6D69 !important; font-size: 0.72rem !important; font-weight: 700 !important; text-transform: uppercase; letter-spacing: 0.06em; }
     div[data-testid="stMetricValue"] { color: #1C1C1B !important; font-weight: 600 !important; }
 
-    button[kind="primary"] { border-radius: 8px !important; font-weight: 700 !important; background-color: #6E8428 !important; color: #FFFFFF !important; border: 1px solid #596B1F !important; }
-    button[kind="primary"]:hover { background-color: #596B1F !important; color: #FFFFFF !important; border-color: #485618 !important; }
+    button[kind="primary"] { border-radius: 8px !important; font-weight: 700 !important; background-color: #C6F135 !important; color: #141413 !important; border: 1px solid #A2C91B !important; }
+    button[kind="primary"]:hover { background-color: #B4DF22 !important; color: #141413 !important; border-color: #8BAF14 !important; }
     button[kind="secondary"] { border-radius: 8px !important; font-weight: 600 !important; border: 1px solid #D1D0CA !important; color: #1C1C1B !important; background-color: #FFFFFF !important; }
     button[kind="secondary"]:hover { border-color: #8BAF14 !important; background-color: #F4F9E1 !important; }
 
@@ -701,7 +701,7 @@ CUSTOM_CSS = """
     .tr-table tbody tr:hover { background: #F3F8DD; }
     .tr-table tbody td { padding: 0.65rem 0.85rem; color: #1F2429; vertical-align: middle; }
     .tr-table a.tr-tid-link { display: inline-block; font-weight: 700; color: #1A1F25 !important; text-decoration: none !important; background: #F1F0EC; border: 1px solid #DCDCD5; padding: 0.18rem 0.55rem; border-radius: 6px; white-space: nowrap; }
-    .tr-table a.tr-tid-link:hover { background: #6E8428; border-color: #596B1F; color: #FFFFFF !important; }
+    .tr-table a.tr-tid-link:hover { background: #C6F135; border-color: #9CC21B; color: #141413 !important; }
     .tr-sidebar-row { display: flex; justify-content: space-between; align-items: center; padding: 0.38rem 0; border-bottom: 1px solid #EFECE6; font-size: 0.8rem; color: #3A3936; }
     .tr-sidebar-row strong { color: #1A1F25 !important; }
     .tr-sidebar-row:last-child { border-bottom: none; }
@@ -1164,7 +1164,7 @@ def _render_formal_charts(stats: dict[str, Any]) -> None:
                 "Priority:N",
                 scale=alt.Scale(
                     domain=["Low", "Medium", "High", "Urgent"],
-                    range=["#D7D6D0", "#B5B4AD", "#7F9B20", "#8BA33E"],
+                    range=["#D7D6D0", "#B5B4AD", "#7F9B20", "#C6F135"],
                 ),
                 legend=None,
             ),
@@ -1195,7 +1195,7 @@ def _render_formal_charts(stats: dict[str, Any]) -> None:
                 y=alt.Y("Area:N", sort="-x", title=None, axis=alt.Axis(labelColor="#434343", labelFontSize=11.5, labelLimit=180)),
                 x=alt.X("Tickets:Q", title=None, axis=alt.Axis(gridColor="#ECEBE7", labelColor="#6E6D69", labelFontSize=11, format=",d")),
             )
-            bars_a = base_a.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, height=20, color="#839B38").encode(
+            bars_a = base_a.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, height=20, color="#9BC418").encode(
                 tooltip=["Area:N", alt.Tooltip("Tickets:Q", format=",d")],
             )
             labels_a = base_a.mark_text(align="left", dx=5, fontSize=11, fontWeight="bold", color="#2B2D30").encode(
@@ -1389,11 +1389,11 @@ def _render_all_tickets_canvas() -> None:
 
     stage_raw = (
         '<div class="tw-stage">'
-        '<svg class="tw-scribble-left" viewBox="0 0 90 160" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-12 20 C 42 10, 68 58, 22 92 C -10 116, 48 136, 70 112" stroke="#BACB7E" stroke-width="2" stroke-linecap="round"/></svg>'
-        '<svg class="tw-scribble-bottom" viewBox="0 0 110 110" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-10 95 C 18 28, 72 44, 54 112" stroke="#BACB7E" stroke-width="2" stroke-linecap="round"/></svg>'
+        '<svg class="tw-scribble-left" viewBox="0 0 90 160" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-12 20 C 42 10, 68 58, 22 92 C -10 116, 48 136, 70 112" stroke="#D5EF5A" stroke-width="2" stroke-linecap="round"/></svg>'
+        '<svg class="tw-scribble-bottom" viewBox="0 0 110 110" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-10 95 C 18 28, 72 44, 54 112" stroke="#D5EF5A" stroke-width="2" stroke-linecap="round"/></svg>'
         '<div class="tw-centerpiece">'
         '<div class="tw-badge-wrap">'
-        '<svg class="tw-badge-svg" viewBox="0 0 160 52" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><path d="M12 29 C 16 9, 136 5, 148 23 C 156 36, 118 46, 70 46 C 24 46, 4 38, 12 22 C 20 8, 120 7, 144 26" stroke="#BACB7E" stroke-width="1.9" stroke-linecap="round"/></svg>'
+        '<svg class="tw-badge-svg" viewBox="0 0 160 52" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><path d="M12 29 C 16 9, 136 5, 148 23 C 156 36, 118 46, 70 46 C 24 46, 4 38, 12 22 C 20 8, 120 7, 144 26" stroke="#D5EF5A" stroke-width="1.9" stroke-linecap="round"/></svg>'
         '<span class="tw-badge-text">Ticket Workspace</span>'
         '</div>'
         '<h1 class="tw-headline">Manage IT Support<br/>Tickets Effortlessly</h1>'
@@ -1420,7 +1420,7 @@ def _render_all_tickets_canvas() -> None:
         )
 
     if st.session_state.get("ws_show_add", False):
-        st.markdown('<div class="tr-card" style="border-left:4px solid #8BA33E;">', unsafe_allow_html=True)
+        st.markdown('<div class="tr-card" style="border-left:4px solid #C6F135;">', unsafe_allow_html=True)
         tab_create(compact=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -1611,7 +1611,7 @@ def _render_open_view() -> None:
             ):
                 st.write(f"**Issue:** {s['description']}")
                 st.markdown(
-                    f'<div class="tr-card" style="border-left:4px solid #8BA33E; margin-top:0.5rem;">'
+                    f'<div class="tr-card" style="border-left:4px solid #C6F135; margin-top:0.5rem;">'
                     f'<div class="tr-card-title">Recorded Resolution</div>'
                     f'<div style="color:#1C1C1B;">{_esc(s["resolution_note"])}</div>'
                     f'</div>',
@@ -1924,7 +1924,7 @@ def tab_create(compact: bool = False) -> None:
     sbs_res = st.session_state.get(f"{prefix}_sbs_result")
     if sbs_res:
         st.markdown(
-            '<div class="tr-card" style="border-left:4px solid #8BA33E;">'
+            '<div class="tr-card" style="border-left:4px solid #C6F135;">'
             '<div class="tr-card-title" style="color:#434343;">Existing Solution Found in Dataset</div>'
             '<div style="font-size:0.86rem; color:#434343;">'
             'We found matching resolved tickets / help docs before creating a duplicate ticket. '
