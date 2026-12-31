@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -100,9 +101,13 @@ CUSTOM_CSS = """
 <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
-    .stApp {
-        background-color: #FFFFFF;
-        color: #1A1E24;
+    /* Force clean LIGHT theme everywhere — overrides OS/browser dark mode */
+    html, body, .stApp,
+    div[data-testid="stAppViewContainer"],
+    div[data-testid="stMain"] {
+        color-scheme: light !important;
+        background-color: #FFFFFF !important;
+        color: #1A1E24 !important;
         font-family: "Plus Jakarta Sans", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
@@ -118,43 +123,136 @@ CUSTOM_CSS = """
         max-width: 1320px !important;
     }
 
-    /* Hide harsh white flash overlay when Streamlit reruns */
-    div[data-testid="stAppViewContainer"] {
-        background-color: #FFFFFF;
-    }
     [data-testid="stAppViewBlockContainer"] {
         transition: opacity 0.15s ease;
     }
 
-    /* Matte charcoal collapsible control rail */
+    /* FORCE LIGHT INPUTS, TEXTAREAS, SELECTBOXES, LABELS, POPOVERS & EXPANDERS */
+    div[data-testid="stWidgetLabel"] p,
+    div[data-testid="stWidgetLabel"] label,
+    label,
+    label p,
+    div[data-testid="stMarkdownContainer"] p,
+    div[data-testid="stCaptionContainer"] p {
+        color: #2B2D30 !important;
+    }
+    input,
+    textarea,
+    div[data-baseweb="input"] input,
+    div[data-baseweb="textarea"] textarea,
+    div[data-baseweb="base-input"],
+    div[data-baseweb="base-input"] > input,
+    div[data-baseweb="base-input"] > textarea {
+        background-color: #FFFFFF !important;
+        color: #1A1F25 !important;
+        -webkit-text-fill-color: #1A1F25 !important;
+        caret-color: #1A1F25 !important;
+    }
+    input::placeholder,
+    textarea::placeholder {
+        color: #8C8B86 !important;
+        -webkit-text-fill-color: #8C8B86 !important;
+    }
+    div[data-baseweb="input"],
+    div[data-baseweb="textarea"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid #D5D4CE !important;
+        border-radius: 9px !important;
+    }
+    div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="textarea"]:focus-within {
+        border-color: #7FA312 !important;
+        box-shadow: 0 0 0 2px rgba(198, 241, 53, 0.35) !important;
+    }
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="select"] input {
+        background-color: #FFFFFF !important;
+        color: #1A1F25 !important;
+        border-color: #D5D4CE !important;
+        border-radius: 9px !important;
+    }
+    div[data-baseweb="select"] svg {
+        fill: #434343 !important;
+    }
+    div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
+    ul[role="listbox"],
+    ul[role="listbox"] li {
+        background-color: #FFFFFF !important;
+        color: #1A1F25 !important;
+        border-color: #E2E1DC !important;
+    }
+    ul[role="listbox"] li:hover,
+    ul[role="listbox"] li[aria-selected="true"] {
+        background-color: #F2F8DC !important;
+        color: #1A1F25 !important;
+    }
+    div[data-testid="stExpander"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid #E2E1DC !important;
+        border-radius: 12px !important;
+        overflow: hidden;
+    }
+    div[data-testid="stExpander"] summary,
+    div[data-testid="stExpander"] details > summary {
+        background-color: #FAF9F7 !important;
+        color: #1A1F25 !important;
+    }
+    div[data-testid="stExpander"] summary p,
+    div[data-testid="stExpander"] summary span,
+    div[data-testid="stExpander"] summary svg {
+        color: #1A1F25 !important;
+        fill: #1A1F25 !important;
+    }
+    div[data-testid="stForm"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid #E2E1DC !important;
+        border-radius: 14px !important;
+        padding: 1.2rem 1.35rem !important;
+    }
+    div[data-testid="stCheckbox"] label p,
+    div[data-testid="stSlider"] p,
+    div[data-testid="stSlider"] label {
+        color: #2B2D30 !important;
+    }
+
+    /* Clean light warm-stone collapsible sidebar (no black rail) */
     section[data-testid="stSidebar"] {
-        background-color: #1C1C1B;
-        border-right: 1px solid #2D2D2A;
+        background-color: #F4F3EF !important;
+        border-right: 1px solid #E2E1DC !important;
     }
     section[data-testid="stSidebar"] p,
     section[data-testid="stSidebar"] span,
     section[data-testid="stSidebar"] label,
     section[data-testid="stSidebar"] div[data-testid="stCaptionContainer"] {
-        color: #D2D1CC !important;
+        color: #3A3936 !important;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label {
+        padding: 0.35rem 0.6rem;
+        border-radius: 8px;
+        margin-bottom: 0.15rem;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+        background: #E8E7E1 !important;
     }
     section[data-testid="stSidebar"] code {
-        background-color: #2A2A27 !important;
-        color: #C6F135 !important;
-        border: 1px solid #3A3A36;
+        background-color: #FFFFFF !important;
+        color: #3C5200 !important;
+        border: 1px solid #D5D4CE;
         border-radius: 6px;
         padding: 0.1rem 0.35rem;
     }
     section[data-testid="stSidebar"] button {
-        background-color: #2A2A27 !important;
-        color: #F5F4F0 !important;
-        border: 1px solid #3D3D39 !important;
+        background-color: #FFFFFF !important;
+        color: #1A1F25 !important;
+        border: 1px solid #D5D4CE !important;
         border-radius: 8px !important;
         font-weight: 600 !important;
     }
     section[data-testid="stSidebar"] button:hover {
         background-color: #C6F135 !important;
         color: #141413 !important;
-        border-color: #C6F135 !important;
+        border-color: #A4CC1C !important;
     }
 
     /* ================================================================
@@ -383,28 +481,29 @@ CUSTOM_CSS = """
     .tw-handle.bl { bottom: -3.5px; left: -3.5px; }
     .tw-handle.br { bottom: -3.5px; right: -3.5px; }
 
-    /* Topic strictly HIDDEN until hover */
+    /* Topic strictly HIDDEN until hover — crisp light editorial tooltip */
     .tw-hover-topic {
         position: absolute;
         bottom: calc(100% + 6px);
         left: 50%;
         transform: translateX(-50%) translateY(4px);
-        background: #1B1B1A;
-        color: #FFFFFF;
+        background: #FFFFFF;
+        color: #1A1F25;
+        border: 1px solid #CFCEC8;
         padding: 6px 11px;
         border-radius: 6px;
         font-size: 11px;
-        font-weight: 500;
+        font-weight: 600;
         line-height: 1.3;
         white-space: nowrap;
-        max-width: 240px;
+        max-width: 245px;
         overflow: hidden;
         text-overflow: ellipsis;
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
         transition: opacity 0.14s ease, transform 0.14s ease;
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+        box-shadow: 0 6px 18px rgba(28, 28, 27, 0.10);
         z-index: 40;
     }
     .tw-table-link:hover .tw-hover-topic {
@@ -505,21 +604,21 @@ CUSTOM_CSS = """
     .tw-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; border: 1px solid #CFCEC8; }
 
     /* ================================================================
-       IN PROGRESS — TIMELINE PROGRESS BARS (exact Tabela theme!)
+       IN PROGRESS — CRISP PIXELATED SEGMENT PROGRESS BARS
        ================================================================ */
     .tp-hero {
         background: #F0EFEC;
         border: 1px solid #E4E3DE;
         border-radius: 22px;
-        padding: 1.8rem 2rem;
+        padding: 1.6rem 1.85rem;
         margin-bottom: 1rem;
     }
     .tp-card {
         background: #FFFFFF;
-        border: 1px solid #DAD9D6;
+        border: 1px solid #E2E1DC;
         border-radius: 14px;
         padding: 1.15rem 1.35rem;
-        margin-bottom: 0.85rem;
+        margin-bottom: 0.75rem;
     }
     .tp-header-row {
         display: flex;
@@ -527,197 +626,77 @@ CUSTOM_CSS = """
         align-items: flex-start;
         flex-wrap: wrap;
         gap: 0.6rem;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.7rem;
     }
-    .tp-title {
-        font-size: 1.02rem;
-        font-weight: 700;
-        color: #1A1F25;
-        margin: 0;
-    }
-    .tp-meta {
-        font-size: 0.8rem;
-        color: #6E6D69;
-        margin-top: 0.2rem;
-    }
-    .tp-track-wrap {
-        background: #ECEBE7;
-        border-radius: 999px;
-        height: 10px;
-        width: 100%;
-        overflow: hidden;
-        margin: 0.55rem 0 0.65rem 0;
-    }
-    .tp-track-fill {
-        height: 100%;
-        border-radius: 999px;
-        background: linear-gradient(90deg, #1B1B1A 0%, #9BC418 58%, #C6F135 100%);
-        transition: width 0.3s ease;
-    }
-    .tp-steps {
+    .tp-title { font-size: 1.01rem; font-weight: 700; color: #1A1F25; margin: 0; }
+    .tp-meta { font-size: 0.8rem; color: #6E6D69; margin-top: 0.2rem; }
+    .tp-pixel-track {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 0.4rem;
+        grid-template-columns: repeat(24, 1fr);
+        gap: 4px;
+        padding: 6px;
+        background: #F5F4F0;
+        border: 1px solid #E2E1DC;
+        border-radius: 8px;
+        margin: 0.55rem 0 0.7rem 0;
     }
-    .tp-step {
-        display: flex;
-        align-items: center;
-        gap: 0.4rem;
-        font-size: 0.76rem;
-        font-weight: 600;
-        color: #8C8B86;
+    .tp-pixel {
+        height: 14px;
+        border-radius: 2px;
+        background: #E8E7E1;
+        border: 1px solid #DDDCD5;
+        image-rendering: pixelated;
     }
-    .tp-step.done { color: #1A1F25; }
-    .tp-step.current { color: #141413; }
-    .tp-dot {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #D8D7D1;
-        border: 2px solid #D8D7D1;
-        flex-shrink: 0;
-    }
-    .tp-step.done .tp-dot { background: #1B1B1A; border-color: #1B1B1A; }
-    .tp-step.current .tp-dot { background: #C6F135; border-color: #1B1B1A; }
+    .tp-pixel.on { background: #C6F135; border-color: #9CC21B; }
+    .tp-pixel.on-soft { background: #DFF687; border-color: #B4D734; }
+    .tp-pixel.head { background: #8EB712; border-color: #70930A; }
+    .tp-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+    .tp-step { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 600; color: #9A9993; }
+    .tp-step.done { color: #3A3936; }
+    .tp-step.current { color: #2D3D00; font-weight: 700; }
+    .tp-dot { width: 9px; height: 9px; border-radius: 2px; background: #DDDCD5; border: 1px solid #C9C8C1; flex-shrink: 0; }
+    .tp-step.done .tp-dot { background: #9CC21B; border-color: #7A9912; }
+    .tp-step.current .tp-dot { background: #C6F135; border-color: #5C740C; }
 
-    /* Shared editorial cards & pills */
-    .tr-card {
-        background: #FFFFFF;
-        border: 1px solid #DAD9D6;
-        border-radius: 14px;
-        padding: 1.1rem 1.3rem;
-        margin-bottom: 0.85rem;
-    }
-    .tr-warm-panel {
-        background: #F0EFEC;
-        border: 1px solid #E4E3DE;
-        border-radius: 22px;
-        padding: 1.6rem 1.8rem;
-        margin-bottom: 1rem;
-    }
-    .tr-side-card {
-        background: #252523;
-        border: 1px solid #353532;
-        border-radius: 12px;
-        padding: 0.85rem 0.95rem;
-        margin-bottom: 0.8rem;
-    }
-    .tr-alert-card {
-        background: #FFFFFF;
-        border: 1px solid #434343;
-        border-left: 5px solid #C6F135;
-        border-radius: 14px;
-        padding: 1.1rem 1.3rem;
-        margin-bottom: 0.85rem;
-    }
-    .tr-card-title {
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #6E6D69;
-        margin: 0 0 0.4rem 0;
-    }
-    .tr-side-card .tr-card-title { color: #9A9993; }
-    .tr-card-value {
-        font-size: 1.6rem;
-        font-weight: 600;
-        color: #1C1C1B;
-        margin: 0;
-        line-height: 1.15;
-    }
+    /* Shared editorial cards & pills (clean light theme) */
+    .tr-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
+    .tr-warm-panel { background: #F0EFEC; border: 1px solid #E4E3DE; border-radius: 22px; padding: 1.55rem 1.8rem; margin-bottom: 1rem; }
+    .tr-side-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 12px; padding: 0.85rem 0.95rem; margin-bottom: 0.8rem; }
+    .tr-alert-card { background: #FFFFFF; border: 1px solid #D5D4CE; border-left: 5px solid #C6F135; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
+    .tr-card-title { font-size: 0.71rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #6E6D69; margin: 0 0 0.4rem 0; }
+    .tr-side-card .tr-card-title { color: #6E6D69; }
+    .tr-card-value { font-size: 1.6rem; font-weight: 600; color: #1C1C1B; margin: 0; line-height: 1.15; }
     .tr-card-meta { font-size: 0.82rem; color: #6E6D69; margin: 0.3rem 0 0 0; }
-    .tr-pill {
-        display: inline-block;
-        padding: 0.2rem 0.65rem;
-        border-radius: 999px;
-        font-size: 0.71rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-        text-transform: uppercase;
-        white-space: nowrap;
-    }
+    .tr-pill { display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.71rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
     .tr-pill-open { background: #F1FBD0; color: #2E3D00; border: 1px solid #B7DF28; }
     .tr-pill-progress { background: #FEF3C7; color: #78350F; border: 1px solid #EAB308; }
     .tr-pill-resolved { background: #DCFCE7; color: #14532D; border: 1px solid #22C55E; }
     .tr-pill-closed { background: #E7E5E0; color: #434343; border: 1px solid #C6C4BE; }
-    .tr-pill-ok { background: #C6F135; color: #141413 !important; border: 1px solid #B0DC1E; }
+    .tr-pill-ok { background: #C6F135; color: #141413 !important; border: 1px solid #A4CC1C; }
     .tr-pill-warn { background: #FEF3C7; color: #78350F !important; border: 1px solid #F59E0B; }
-    .tr-pill-danger { background: #1C1C1B; color: #C6F135 !important; border: 1px solid #1C1C1B; }
+    .tr-pill-danger { background: #FEE2E2; color: #991B1B !important; border: 1px solid #FCA5A5; }
     .tr-pill-neutral { background: #F4F3EF; color: #434343 !important; border: 1px solid #DAD9D6; }
-    .tr-side-card .tr-pill-neutral { background: #333330; color: #E5E4DF !important; border: 1px solid #4A4A45; }
+    .tr-side-card .tr-pill-neutral { background: #F4F3EF; color: #434343 !important; border: 1px solid #DAD9D6; }
 
-    div[data-testid="stMetric"] {
-        background: #FFFFFF;
-        border: 1px solid #DAD9D6;
-        border-radius: 12px;
-        padding: 0.85rem 1.05rem;
-    }
-    div[data-testid="stMetricLabel"] p {
-        color: #6E6D69 !important;
-        font-size: 0.72rem !important;
-        font-weight: 700 !important;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-    }
+    div[data-testid="stMetric"] { background: #FFFFFF !important; border: 1px solid #E2E1DC !important; border-radius: 12px; padding: 0.85rem 1.05rem; }
+    div[data-testid="stMetricLabel"] p { color: #6E6D69 !important; font-size: 0.72rem !important; font-weight: 700 !important; text-transform: uppercase; letter-spacing: 0.06em; }
     div[data-testid="stMetricValue"] { color: #1C1C1B !important; font-weight: 600 !important; }
 
-    button[kind="primary"] {
-        border-radius: 8px !important;
-        font-weight: 600 !important;
-        background-color: #1B1B1A !important;
-        color: #FFFFFF !important;
-        border: 1px solid #1B1B1A !important;
-    }
-    button[kind="primary"]:hover {
-        background-color: #C6F135 !important;
-        color: #141413 !important;
-        border-color: #A8D219 !important;
-    }
-    button[kind="secondary"] {
-        border-radius: 8px !important;
-        font-weight: 600 !important;
-        border: 1px solid #D1D0CA !important;
-        color: #1C1C1B !important;
-        background-color: #FFFFFF !important;
-    }
-    button[kind="secondary"]:hover { border-color: #1B1B1A !important; background-color: #F4F3EF !important; }
+    button[kind="primary"] { border-radius: 8px !important; font-weight: 700 !important; background-color: #C6F135 !important; color: #141413 !important; border: 1px solid #A2C91B !important; }
+    button[kind="primary"]:hover { background-color: #B4DF22 !important; color: #141413 !important; border-color: #8BAF14 !important; }
+    button[kind="secondary"] { border-radius: 8px !important; font-weight: 600 !important; border: 1px solid #D1D0CA !important; color: #1C1C1B !important; background-color: #FFFFFF !important; }
+    button[kind="secondary"]:hover { border-color: #8BAF14 !important; background-color: #F4F9E1 !important; }
 
-    .tr-sidebar-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 0.38rem 0;
-        border-bottom: 1px solid #32322F;
-        font-size: 0.8rem;
-        color: #D7D6D1;
-    }
-    .tr-sidebar-row strong { color: #FFFFFF !important; }
+    .tr-chart-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 14px; padding: 0.9rem 1rem 0.45rem 1rem; margin-bottom: 0.85rem; }
+    .tr-sidebar-row { display: flex; justify-content: space-between; align-items: center; padding: 0.38rem 0; border-bottom: 1px solid #EFECE6; font-size: 0.8rem; color: #3A3936; }
+    .tr-sidebar-row strong { color: #1A1F25 !important; }
     .tr-sidebar-row:last-child { border-bottom: none; }
-    .tr-brand {
-        font-size: 1.4rem;
-        font-weight: 700;
-        color: #FFFFFF !important;
-        letter-spacing: -0.025em;
-        margin-bottom: 0.05rem;
-    }
-    .tr-brand-dot { color: #C6F135 !important; }
-    .tr-brand-sub {
-        font-size: 0.72rem;
-        color: #9A9993 !important;
-        margin-bottom: 1rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-    }
-    .tr-section-title {
-        font-size: 1.32rem;
-        font-weight: 600;
-        color: #1C1C1B;
-        letter-spacing: -0.02em;
-        margin: 0.25rem 0 0.15rem 0;
-    }
+    .tr-brand { font-size: 1.4rem; font-weight: 700; color: #1A1F25 !important; letter-spacing: -0.025em; margin-bottom: 0.05rem; }
+    .tr-brand-dot { color: #8AB30E !important; }
+    .tr-brand-sub { font-size: 0.72rem; color: #6E6D69 !important; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 0.08em; }
+    .tr-section-title { font-size: 1.32rem; font-weight: 600; color: #1C1C1B; letter-spacing: -0.02em; margin: 0.25rem 0 0.15rem 0; }
     .tr-section-sub { font-size: 0.86rem; color: #5C5B57; margin: 0 0 0.9rem 0; }
-    div[data-testid="stDataFrame"] { border: 1px solid #DAD9D6; border-radius: 10px; overflow: hidden; }
+    div[data-testid="stDataFrame"] { border: 1px solid #E2E1DC; border-radius: 10px; overflow: hidden; }
     hr { border-color: #E5E4DF !important; }
 </style>
 """
@@ -1082,14 +1061,127 @@ def _render_top_pill_switcher() -> str:
     return active
 
 
+def _render_formal_charts(stats: dict[str, Any]) -> None:
+    """Render clean, light-mode, formal Altair bar charts matching the Tabela palette."""
+    chart_l, chart_r = st.columns(2)
+
+    with chart_l:
+        st.markdown('<div class="tr-chart-card"><div class="tr-card-title">Priority Distribution</div>', unsafe_allow_html=True)
+        prio_df = pd.DataFrame(
+            [{"Priority": p, "Tickets": int(stats["by_priority"].get(p, 0))} for p in PRIORITIES]
+        )
+        base = alt.Chart(prio_df).encode(
+            x=alt.X("Priority:N", sort=list(PRIORITIES), title=None, axis=alt.Axis(labelAngle=0, labelColor="#434343", labelFontSize=12)),
+            y=alt.Y("Tickets:Q", title=None, axis=alt.Axis(gridColor="#ECEBE7", labelColor="#6E6D69", labelFontSize=11, format=",d")),
+        )
+        bars = base.mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=48).encode(
+            color=alt.Color(
+                "Priority:N",
+                scale=alt.Scale(
+                    domain=["Low", "Medium", "High", "Urgent"],
+                    range=["#D7D6D0", "#B5B4AD", "#7F9B20", "#C6F135"],
+                ),
+                legend=None,
+            ),
+            tooltip=["Priority:N", alt.Tooltip("Tickets:Q", format=",d")],
+        )
+        labels = base.mark_text(dy=-8, fontSize=11.5, fontWeight="bold", color="#2B2D30").encode(
+            text=alt.Text("Tickets:Q", format=",d")
+        )
+        chart = (
+            (bars + labels)
+            .properties(height=270, background="#FFFFFF")
+            .configure_view(stroke=None, fill="#FFFFFF")
+            .configure_axis(domainColor="#E2E1DC", tickColor="#E2E1DC")
+        )
+        st.altair_chart(chart, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with chart_r:
+        st.markdown('<div class="tr-chart-card"><div class="tr-card-title">Product Area Distribution</div>', unsafe_allow_html=True)
+        if stats["by_area"]:
+            area_df = pd.DataFrame(
+                [
+                    {"Area": k.replace("_", " ").title(), "Tickets": int(v)}
+                    for k, v in stats["by_area"].items()
+                ]
+            ).sort_values("Tickets", ascending=False)
+            base_a = alt.Chart(area_df).encode(
+                y=alt.Y("Area:N", sort="-x", title=None, axis=alt.Axis(labelColor="#434343", labelFontSize=11.5, labelLimit=180)),
+                x=alt.X("Tickets:Q", title=None, axis=alt.Axis(gridColor="#ECEBE7", labelColor="#6E6D69", labelFontSize=11, format=",d")),
+            )
+            bars_a = base_a.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, height=20, color="#9BC418").encode(
+                tooltip=["Area:N", alt.Tooltip("Tickets:Q", format=",d")],
+            )
+            labels_a = base_a.mark_text(align="left", dx=5, fontSize=11, fontWeight="bold", color="#2B2D30").encode(
+                text=alt.Text("Tickets:Q", format=",d")
+            )
+            chart_a = (
+                (bars_a + labels_a)
+                .properties(height=270, background="#FFFFFF")
+                .configure_view(stroke=None, fill="#FFFFFF")
+                .configure_axis(domainColor="#E2E1DC", tickColor="#E2E1DC")
+            )
+            st.altair_chart(chart_a, use_container_width=True)
+        else:
+            st.caption("No product area data available yet.")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+
+def _pixel_progress_bar_html(pct: int, total_blocks: int = 24) -> str:
+    """Render a crisp pixelated block progress bar in warm-stone + lime."""
+    filled = max(1, min(total_blocks, round((pct / 100.0) * total_blocks)))
+    blocks = []
+    for i in range(total_blocks):
+        if i < filled - 1:
+            cls = "on-soft" if i % 2 == 0 else "on"
+        elif i == filled - 1:
+            cls = "head"
+        else:
+            cls = ""
+        blocks.append(f'<div class="tp-pixel {cls}"></div>')
+    return f'<div class="tp-pixel-track">{"".join(blocks)}</div>'
+
+
 def _render_all_tickets_canvas() -> None:
-    """Exact Tabela floor-plan canvas (ONLY for All Tickets view) + scrollable table."""
+    """Exact Tabela floor-plan canvas (ONLY for All Tickets view) + scrollable table.
+
+    Clicking a table opens the dedicated Ticket Detail view right at the top
+    (no giant canvas repeated above the details!).
+    """
     selected_tid_raw = st.query_params.get("ticket_id", "")
     selected_tid: int | None = None
     if selected_tid_raw and str(selected_tid_raw).isdigit():
         selected_tid = int(selected_tid_raw)
     elif st.session_state.get("ws_selected_tid"):
         selected_tid = int(st.session_state["ws_selected_tid"])
+
+    if selected_tid is not None:
+        nav_l, nav_r = st.columns([1.4, 4.6])
+        with nav_l:
+            if st.button("Back to All Tickets", type="primary", use_container_width=True, key="ws_back_btn"):
+                st.query_params.pop("ticket_id", None)
+                st.session_state.pop("ws_selected_tid", None)
+                st.rerun()
+        with nav_r:
+            st.caption(f"Viewing live record T-{selected_tid} from Neon PostgreSQL.")
+
+        loader = st.empty()
+        loader.markdown(_loader_html(f"Opening Ticket T-{selected_tid}..."), unsafe_allow_html=True)
+        try:
+            ticket_obj = get_ticket(selected_tid)
+        finally:
+            loader.empty()
+
+        if not ticket_obj:
+            st.warning(f"Ticket T-{selected_tid} was not found in Neon.")
+        else:
+            _section_header(f"Ticket T-{selected_tid} Details", "Complete live ticket record, response metadata, and audit history.")
+            _render_ticket_card(ticket_obj)
+            st.divider()
+            st.markdown("#### Update Status / Assignee / Resolution Note")
+            _render_inline_update_form(ticket_obj, key_prefix="ws_upd")
+        return
 
     loader = st.empty()
     if "canvas_loaded_once" not in st.session_state:
@@ -1113,8 +1205,7 @@ def _render_all_tickets_canvas() -> None:
     for idx, ticket in enumerate(canvas_tickets):
         css_cls, top, left, orientation, chair_count, default_sel = TABLE_SLOTS[idx]
         tid = int(ticket["ticket_id"])
-        is_selected = (tid == selected_tid) if selected_tid is not None else default_sel
-        sel_cls = " selected" if is_selected else ""
+        sel_cls = " selected" if default_sel else ""
 
         chair_states = _compute_chair_states(ticket, chair_count)
         chairs_html = _build_chairs_html(orientation, chair_states)
@@ -1122,7 +1213,7 @@ def _render_all_tickets_canvas() -> None:
         topic_preview = (ticket.get("subject") or "").strip()
         if len(topic_preview) > 54:
             topic_preview = topic_preview[:51].rstrip() + "..."
-        selected_tag = f'<div class="tw-selected-tag">Open T-{tid} Details</div>' if is_selected else ""
+        selected_tag = f'<div class="tw-selected-tag">Open T-{tid} Details</div>' if default_sel else ""
         href = f"?filter=All%20Tickets&ticket_id={tid}"
 
         table_html_parts.append(
@@ -1160,40 +1251,21 @@ def _render_all_tickets_canvas() -> None:
     )
     st.markdown(stage_raw, unsafe_allow_html=True)
 
-    # Compact control strip directly below canvas
-    a_left, a_mid, a_right = st.columns([1.4, 3.6, 1.2])
+    a_left, a_mid = st.columns([1.4, 4.8])
     with a_left:
         if st.button("Add Ticket", type="primary", use_container_width=True, key="ws_toggle_add"):
             st.session_state["ws_show_add"] = not st.session_state.get("ws_show_add", False)
     with a_mid:
         st.caption(
             f"Showing {len(canvas_tickets)} live Neon ticket(s). Hover a table to reveal its topic. "
-            "Click any table for full details. Use Open / In Progress above for dedicated views."
+            "Click any table to open its dedicated detail page."
         )
-    with a_right:
-        if selected_tid is not None:
-            if st.button("Close Details", use_container_width=True, key="ws_close_details"):
-                st.query_params.pop("ticket_id", None)
-                st.session_state.pop("ws_selected_tid", None)
-                st.rerun()
 
     if st.session_state.get("ws_show_add", False):
         st.markdown('<div class="tr-card" style="border-left:4px solid #C6F135;">', unsafe_allow_html=True)
         tab_create(compact=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    if selected_tid is not None:
-        ticket_obj = get_ticket(selected_tid)
-        st.divider()
-        if not ticket_obj:
-            st.warning(f"Ticket T-{selected_tid} was not found in Neon.")
-        else:
-            _section_header(f"Ticket T-{selected_tid} Details", "Live record retrieved from Neon PostgreSQL.")
-            _render_ticket_card(ticket_obj)
-            with st.expander(f"Update T-{selected_tid} Status / Assignee / Resolution Note"):
-                _render_inline_update_form(ticket_obj, key_prefix="ws_upd")
-
-    # Scrollable searchable & filterable ticket directory below the canvas
     st.divider()
     _section_header(
         "All Tickets Directory",
@@ -1300,20 +1372,7 @@ def _render_open_view() -> None:
     k3.metric("Resolved", f"{stats['by_status'].get('Resolved', 0):,}")
     k4.metric("Closed", f"{stats['by_status'].get('Closed', 0):,}")
 
-    c_l, c_r = st.columns(2)
-    with c_l:
-        st.markdown("#### Priority Distribution")
-        prio_df = pd.DataFrame(
-            [{"Priority": p, "Tickets": stats["by_priority"].get(p, 0)} for p in PRIORITIES]
-        ).set_index("Priority")
-        st.bar_chart(prio_df, color="#1B1B1A")
-    with c_r:
-        st.markdown("#### Product Area Distribution")
-        if stats["by_area"]:
-            area_df = pd.DataFrame(
-                [{"Product Area": k, "Tickets": v} for k, v in stats["by_area"].items()]
-            ).set_index("Product Area")
-            st.bar_chart(area_df, color="#9BC418")
+    _render_formal_charts(stats)
 
     # 3. Live Open Tickets Queue
     st.divider()
@@ -1446,7 +1505,7 @@ def _render_in_progress_timeline() -> None:
             f'<span class="tr-pill {prio_pill_cls}">{_esc(r["priority"])}</span>'
             f'<span class="tr-pill tr-pill-progress">{pct}%</span>'
             f'</div></div>'
-            f'<div class="tp-track-wrap"><div class="tp-track-fill" style="width:{pct}%;"></div></div>'
+            f'{_pixel_progress_bar_html(pct)}'
             f'{steps_html}</div>',
             unsafe_allow_html=True,
         )
@@ -1565,18 +1624,7 @@ def tab_overview() -> None:
                 unsafe_allow_html=True,
             )
 
-        chart_l, chart_r = st.columns(2)
-        with chart_l:
-            st.markdown("#### Priority Distribution")
-            prio_data = [{"Priority": p, "Tickets": stats["by_priority"].get(p, 0)} for p in PRIORITIES]
-            st.bar_chart(pd.DataFrame(prio_data).set_index("Priority"), color="#1B1B1A")
-        with chart_r:
-            st.markdown("#### Product Area Distribution")
-            if stats["by_area"]:
-                area_df = pd.DataFrame(
-                    [{"Product Area": k, "Tickets": v} for k, v in stats["by_area"].items()]
-                ).set_index("Product Area")
-                st.bar_chart(area_df, color="#9BC418")
+        _render_formal_charts(stats)
 
         with st.expander("Neon Database Storage Report"):
             report = _cached_db_size_report()
