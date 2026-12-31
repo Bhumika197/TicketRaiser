@@ -514,6 +514,112 @@ def list_recent_tickets(
     )
 
 
+def list_workspace_canvas_tickets(
+    status_filter: str | None = None,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    """Fetch representative real Neon tickets (with response/history counts) for the canvas."""
+    conditions: list[str] = []
+    params: list[Any] = []
+    if status_filter and status_filter in STATUS_ORDER:
+        conditions.append("t.status = %s")
+        params.append(status_filter)
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    params.append(int(limit))
+
+    return fetch_all(
+        f"""
+        SELECT
+            t.ticket_id,
+            t.external_id,
+            t.subject,
+            t.description,
+            t.product_area,
+            t.priority,
+            t.status,
+            t.assignee,
+            t.resolution_note,
+            t.source,
+            t.metadata,
+            t.created_at,
+            t.updated_at,
+            (SELECT COUNT(*) FROM ticket_history h WHERE h.ticket_id = t.ticket_id) AS history_count
+        FROM tickets t
+        {where_sql}
+        ORDER BY t.ticket_id DESC
+        LIMIT %s
+        """,
+        params,
+    )
+
+
+def search_table_tickets(
+    *,
+    query: str = "",
+    status_filter: str | None = None,
+    priority_filter: str | None = None,
+    product_area_filter: str | None = None,
+    source_filter: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Search and filter tickets from Neon for the scrollable workspace table."""
+    conditions: list[str] = []
+    params: list[Any] = []
+
+    clean_q = (query or "").strip()
+    if clean_q:
+        if clean_q.isdigit():
+            conditions.append("(t.ticket_id = %s OR LOWER(t.subject) LIKE %s OR LOWER(t.description) LIKE %s)")
+            like_q = f"%{clean_q.lower()}%"
+            params.extend([int(clean_q), like_q, like_q])
+        else:
+            like_q = f"%{clean_q.lower()}%"
+            conditions.append(
+                "(LOWER(COALESCE(t.external_id, '')) LIKE %s OR LOWER(t.subject) LIKE %s "
+                "OR LOWER(t.description) LIKE %s OR LOWER(t.assignee) LIKE %s)"
+            )
+            params.extend([like_q, like_q, like_q, like_q])
+
+    if status_filter and status_filter in STATUS_ORDER:
+        conditions.append("t.status = %s")
+        params.append(status_filter)
+    if priority_filter and priority_filter in PRIORITIES:
+        conditions.append("t.priority = %s")
+        params.append(priority_filter)
+    if product_area_filter:
+        conditions.append("t.product_area = %s")
+        params.append(product_area_filter)
+    if source_filter and source_filter in ("app", "kaggle", "demo"):
+        conditions.append("t.source = %s")
+        params.append(source_filter)
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    params.append(int(limit))
+
+    return fetch_all(
+        f"""
+        SELECT
+            t.ticket_id,
+            t.external_id,
+            t.subject,
+            t.product_area,
+            t.priority,
+            t.status,
+            t.assignee,
+            t.source,
+            t.created_at,
+            t.updated_at,
+            (SELECT COUNT(*) FROM ticket_history h WHERE h.ticket_id = t.ticket_id) AS history_count
+        FROM tickets t
+        {where_sql}
+        ORDER BY t.ticket_id DESC
+        LIMIT %s
+        """,
+        params,
+    )
+
+
 def get_ticket_stats() -> dict[str, Any]:
     """Return counts by status, priority, product area, max ticket ID, and next sequence ID."""
     totals = fetch_one(
