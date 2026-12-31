@@ -518,7 +518,7 @@ def list_workspace_canvas_tickets(
     status_filter: str | None = None,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
-    """Fetch representative real Neon tickets (with response/history counts) for the canvas."""
+    """Fetch representative real Neon tickets with real human & AI response counts."""
     conditions: list[str] = []
     params: list[Any] = []
     if status_filter and status_filter in STATUS_ORDER:
@@ -544,7 +544,11 @@ def list_workspace_canvas_tickets(
             t.metadata,
             t.created_at,
             t.updated_at,
-            (SELECT COUNT(*) FROM ticket_history h WHERE h.ticket_id = t.ticket_id) AS history_count
+            (SELECT COUNT(*) FROM ticket_history h WHERE h.ticket_id = t.ticket_id) AS history_count,
+            (SELECT COUNT(*) FROM ticket_history h
+             WHERE h.ticket_id = t.ticket_id AND h.field_changed = 'ai_reply') AS ai_reply_count,
+            (SELECT COUNT(*) FROM ticket_history h
+             WHERE h.ticket_id = t.ticket_id AND h.field_changed NOT IN ('created', 'ai_reply')) AS human_reply_count
         FROM tickets t
         {where_sql}
         ORDER BY t.ticket_id DESC
@@ -554,25 +558,48 @@ def list_workspace_canvas_tickets(
     )
 
 
-def search_table_tickets(
+def record_ai_reply_history(
+    ticket_id: int,
+    *,
+    reply_text: str,
+    provider: str | None,
+    model: str | None,
+) -> None:
+    """Persist an AI-generated RAG reply in ticket_history (zero schema changes needed)."""
+    clean_reply = (reply_text or "").strip()
+    if not clean_reply:
+        raise ValueError("AI reply text cannot be empty.")
+    model_label = f"{provider or 'llm'}/{model or 'unknown'}"
+    with get_conn(register_pgvector=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO ticket_history
+                    (ticket_id, field_changed, old_value, new_value, note, changed_by, changed_at)
+                VALUES (%s, 'ai_reply', NULL, %s, %s, 'ai_assistant', NOW())
+                """,
+                (int(ticket_id), model_label, clean_reply),
+            )
+
+
+def _build_table_filter_sql(
     *,
     query: str = "",
     status_filter: str | None = None,
     priority_filter: str | None = None,
     product_area_filter: str | None = None,
     source_filter: str | None = None,
-    limit: int = 100,
-) -> list[dict[str, Any]]:
-    """Search and filter tickets from Neon for the scrollable workspace table."""
+) -> tuple[str, list[Any]]:
     conditions: list[str] = []
     params: list[Any] = []
 
     clean_q = (query or "").strip()
     if clean_q:
-        if clean_q.isdigit():
+        clean_num = clean_q[2:] if clean_q.lower().startswith("t-") and clean_q[2:].isdigit() else clean_q
+        if clean_num.isdigit():
             conditions.append("(t.ticket_id = %s OR LOWER(t.subject) LIKE %s OR LOWER(t.description) LIKE %s)")
             like_q = f"%{clean_q.lower()}%"
-            params.extend([int(clean_q), like_q, like_q])
+            params.extend([int(clean_num), like_q, like_q])
         else:
             like_q = f"%{clean_q.lower()}%"
             conditions.append(
@@ -595,7 +622,48 @@ def search_table_tickets(
         params.append(source_filter)
 
     where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    params.append(int(limit))
+    return where_sql, params
+
+
+def count_table_tickets(
+    *,
+    query: str = "",
+    status_filter: str | None = None,
+    priority_filter: str | None = None,
+    product_area_filter: str | None = None,
+    source_filter: str | None = None,
+) -> int:
+    """Count total tickets matching directory search & filters for real pagination."""
+    where_sql, params = _build_table_filter_sql(
+        query=query,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        product_area_filter=product_area_filter,
+        source_filter=source_filter,
+    )
+    row = fetch_one(f"SELECT COUNT(*) AS cnt FROM tickets t {where_sql}", params)
+    return int(row["cnt"]) if row else 0
+
+
+def search_table_tickets(
+    *,
+    query: str = "",
+    status_filter: str | None = None,
+    priority_filter: str | None = None,
+    product_area_filter: str | None = None,
+    source_filter: str | None = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Search, filter, and paginate tickets from Neon for the scrollable workspace table."""
+    where_sql, params = _build_table_filter_sql(
+        query=query,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        product_area_filter=product_area_filter,
+        source_filter=source_filter,
+    )
+    params.extend([int(limit), max(int(offset), 0)])
 
     return fetch_all(
         f"""
@@ -614,7 +682,7 @@ def search_table_tickets(
         FROM tickets t
         {where_sql}
         ORDER BY t.ticket_id DESC
-        LIMIT %s
+        LIMIT %s OFFSET %s
         """,
         params,
     )

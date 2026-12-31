@@ -41,8 +41,9 @@ from app.radar import (  # noqa: E402
     get_existing_demo_ticket_ids,
     seed_login_demo_tickets,
 )
+from app.kb import list_kb_documents, upsert_kb_document  # noqa: E402
 from app.rag import _is_placeholder, draft_rag_reply  # noqa: E402
-from app.search import find_solve_before_submit_suggestions, search_tickets  # noqa: E402
+from app.search import find_solve_before_submit_suggestions, retrieve_rag_context, search_tickets  # noqa: E402
 from app.tickets import (  # noqa: E402
     NEXT_ALLOWED_STATUS,
     PRIORITIES,
@@ -50,6 +51,7 @@ from app.tickets import (  # noqa: E402
     STATUS_ORDER,
     InvalidStatusTransitionError,
     TicketNotFoundError,
+    count_table_tickets,
     create_ticket,
     get_ticket,
     get_ticket_stats,
@@ -57,6 +59,7 @@ from app.tickets import (  # noqa: E402
     list_solved_tickets_archive,
     list_workspace_canvas_tickets,
     parse_ticket_lookup_id,
+    record_ai_reply_history,
     search_table_tickets,
     update_ticket,
 )
@@ -75,6 +78,7 @@ NAV_SECTIONS = (
     "Update Ticket",
     "Semantic Search",
     "RAG Reply",
+    "Knowledge Base",
     "Incident Radar",
 )
 
@@ -250,7 +254,7 @@ CUSTOM_CSS = """
         font-weight: 600 !important;
     }
     section[data-testid="stSidebar"] button:hover {
-        background-color: #C6F135 !important;
+        background-color: #8BA33E !important;
         color: #141413 !important;
         border-color: #A4CC1C !important;
     }
@@ -288,7 +292,7 @@ CUSTOM_CSS = """
         border-radius: 50%;
         border: 4px solid #DAD9D6;
         border-top-color: #1B1B1A;
-        border-right-color: #C6F135;
+        border-right-color: #8BA33E;
         animation: tr-spin 0.85s linear infinite;
         margin-bottom: 1.25rem;
     }
@@ -310,14 +314,14 @@ CUSTOM_CSS = """
     .tr-loader-bar {
         width: 38%;
         height: 100%;
-        background: linear-gradient(90deg, #1B1B1A 0%, #C6F135 100%);
+        background: linear-gradient(90deg, #1B1B1A 0%, #8BA33E 100%);
         border-radius: 999px;
         animation: tr-bar-slide 1.25s ease-in-out infinite;
     }
     .tr-loader-tip-card {
         background: #FFFFFF;
         border: 1px solid #DAD9D6;
-        border-left: 4px solid #C6F135;
+        border-left: 4px solid #8BA33E;
         border-radius: 12px;
         padding: 0.85rem 1.2rem;
         max-width: 480px;
@@ -570,7 +574,7 @@ CUSTOM_CSS = """
         color: #2B2D30;
     }
 
-    /* Chairs reflecting real Neon response status */
+    /* Chairs reflecting REAL Neon response state (restrained editorial palette) */
     .tw-chair {
         position: absolute;
         z-index: 1;
@@ -579,8 +583,9 @@ CUSTOM_CSS = """
         box-shadow: 0 3px 8px rgba(30, 28, 24, 0.04);
     }
     .tw-chair.active-created { background: #E7E6E0; border-color: #CFCFC8; }
-    .tw-chair.active-reply { background: #E3F59A; border-color: #B4D734; }
-    .tw-chair.active-resolved { background: #C6F135; border-color: #97BE19; }
+    .tw-chair.active-human { background: #DDE7C5; border-color: #93AA56; }
+    .tw-chair.active-ai { background: #DCE5F2; border-color: #6B84A8; }
+    .tw-chair.active-resolved { background: #A9BE6B; border-color: #6B7F32; }
     .tw-chair.empty { background: rgba(255, 255, 255, 0.45); border: 1px solid #E2E1DC; }
 
     .tw-chair.top { width: 28px; height: 16px; border-radius: 8px 8px 4px 4px; top: -12px; }
@@ -647,22 +652,22 @@ CUSTOM_CSS = """
         border: 1px solid #DDDCD5;
         image-rendering: pixelated;
     }
-    .tp-pixel.on { background: #C6F135; border-color: #9CC21B; }
-    .tp-pixel.on-soft { background: #DFF687; border-color: #B4D734; }
+    .tp-pixel.on { background: #8BA33E; border-color: #789030; }
+    .tp-pixel.on-soft { background: #DCE6BE; border-color: #B4D734; }
     .tp-pixel.head { background: #8EB712; border-color: #70930A; }
     .tp-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
     .tp-step { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 600; color: #9A9993; }
     .tp-step.done { color: #3A3936; }
     .tp-step.current { color: #2D3D00; font-weight: 700; }
     .tp-dot { width: 9px; height: 9px; border-radius: 2px; background: #DDDCD5; border: 1px solid #C9C8C1; flex-shrink: 0; }
-    .tp-step.done .tp-dot { background: #9CC21B; border-color: #7A9912; }
-    .tp-step.current .tp-dot { background: #C6F135; border-color: #5C740C; }
+    .tp-step.done .tp-dot { background: #789030; border-color: #7A9912; }
+    .tp-step.current .tp-dot { background: #8BA33E; border-color: #5C740C; }
 
     /* Shared editorial cards & pills (clean light theme) */
     .tr-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
     .tr-warm-panel { background: #F0EFEC; border: 1px solid #E4E3DE; border-radius: 22px; padding: 1.55rem 1.8rem; margin-bottom: 1rem; }
     .tr-side-card { background: #FFFFFF; border: 1px solid #E2E1DC; border-radius: 12px; padding: 0.85rem 0.95rem; margin-bottom: 0.8rem; }
-    .tr-alert-card { background: #FFFFFF; border: 1px solid #D5D4CE; border-left: 5px solid #C6F135; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
+    .tr-alert-card { background: #FFFFFF; border: 1px solid #D5D4CE; border-left: 5px solid #8BA33E; border-radius: 14px; padding: 1.1rem 1.3rem; margin-bottom: 0.85rem; }
     .tr-card-title { font-size: 0.71rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #6E6D69; margin: 0 0 0.4rem 0; }
     .tr-side-card .tr-card-title { color: #6E6D69; }
     .tr-card-value { font-size: 1.6rem; font-weight: 600; color: #1C1C1B; margin: 0; line-height: 1.15; }
@@ -672,7 +677,7 @@ CUSTOM_CSS = """
     .tr-pill-progress { background: #FEF3C7; color: #78350F; border: 1px solid #EAB308; }
     .tr-pill-resolved { background: #DCFCE7; color: #14532D; border: 1px solid #22C55E; }
     .tr-pill-closed { background: #E7E5E0; color: #434343; border: 1px solid #C6C4BE; }
-    .tr-pill-ok { background: #C6F135; color: #141413 !important; border: 1px solid #A4CC1C; }
+    .tr-pill-ok { background: #E9F0D3; color: #364511 !important; border: 1px solid #9CB062; }
     .tr-pill-warn { background: #FEF3C7; color: #78350F !important; border: 1px solid #F59E0B; }
     .tr-pill-danger { background: #FEE2E2; color: #991B1B !important; border: 1px solid #FCA5A5; }
     .tr-pill-neutral { background: #F4F3EF; color: #434343 !important; border: 1px solid #DAD9D6; }
@@ -682,8 +687,8 @@ CUSTOM_CSS = """
     div[data-testid="stMetricLabel"] p { color: #6E6D69 !important; font-size: 0.72rem !important; font-weight: 700 !important; text-transform: uppercase; letter-spacing: 0.06em; }
     div[data-testid="stMetricValue"] { color: #1C1C1B !important; font-weight: 600 !important; }
 
-    button[kind="primary"] { border-radius: 8px !important; font-weight: 700 !important; background-color: #C6F135 !important; color: #141413 !important; border: 1px solid #A2C91B !important; }
-    button[kind="primary"]:hover { background-color: #B4DF22 !important; color: #141413 !important; border-color: #8BAF14 !important; }
+    button[kind="primary"] { border-radius: 8px !important; font-weight: 700 !important; background-color: #6E8428 !important; color: #FFFFFF !important; border: 1px solid #596B1F !important; }
+    button[kind="primary"]:hover { background-color: #596B1F !important; color: #FFFFFF !important; border-color: #485618 !important; }
     button[kind="secondary"] { border-radius: 8px !important; font-weight: 600 !important; border: 1px solid #D1D0CA !important; color: #1C1C1B !important; background-color: #FFFFFF !important; }
     button[kind="secondary"]:hover { border-color: #8BAF14 !important; background-color: #F4F9E1 !important; }
 
@@ -696,7 +701,7 @@ CUSTOM_CSS = """
     .tr-table tbody tr:hover { background: #F3F8DD; }
     .tr-table tbody td { padding: 0.65rem 0.85rem; color: #1F2429; vertical-align: middle; }
     .tr-table a.tr-tid-link { display: inline-block; font-weight: 700; color: #1A1F25 !important; text-decoration: none !important; background: #F1F0EC; border: 1px solid #DCDCD5; padding: 0.18rem 0.55rem; border-radius: 6px; white-space: nowrap; }
-    .tr-table a.tr-tid-link:hover { background: #C6F135; border-color: #9CC21B; color: #141413 !important; }
+    .tr-table a.tr-tid-link:hover { background: #6E8428; border-color: #596B1F; color: #FFFFFF !important; }
     .tr-sidebar-row { display: flex; justify-content: space-between; align-items: center; padding: 0.38rem 0; border-bottom: 1px solid #EFECE6; font-size: 0.8rem; color: #3A3936; }
     .tr-sidebar-row strong { color: #1A1F25 !important; }
     .tr-sidebar-row:last-child { border-bottom: none; }
@@ -729,6 +734,23 @@ def _cached_canvas_tickets(status_filter: str | None, limit: int) -> list[dict[s
 
 
 @st.cache_data(ttl=60, show_spinner=False)
+def _cached_table_count(
+    query: str,
+    status_filter: str | None,
+    priority_filter: str | None,
+    product_area_filter: str | None,
+    source_filter: str | None,
+) -> int:
+    return count_table_tickets(
+        query=query,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        product_area_filter=product_area_filter,
+        source_filter=source_filter,
+    )
+
+
+@st.cache_data(ttl=60, show_spinner=False)
 def _cached_table_tickets(
     query: str,
     status_filter: str | None,
@@ -736,6 +758,7 @@ def _cached_table_tickets(
     product_area_filter: str | None,
     source_filter: str | None,
     limit: int,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     return search_table_tickets(
         query=query,
@@ -744,7 +767,13 @@ def _cached_table_tickets(
         product_area_filter=product_area_filter,
         source_filter=source_filter,
         limit=limit,
+        offset=offset,
     )
+
+
+@st.cache_data(ttl=90, show_spinner=False)
+def _cached_kb_documents() -> list[dict[str, Any]]:
+    return list_kb_documents()
 
 
 @st.cache_data(ttl=90, show_spinner=False)
@@ -834,27 +863,30 @@ def _loader_html(headline: str = "Loading live tickets from Neon...") -> str:
 
 
 def _compute_chair_states(ticket: dict[str, Any], chair_count: int) -> list[tuple[str, str]]:
+    """Map real Neon history (human vs AI vs resolved vs waiting) onto chair states."""
     meta = ticket.get("metadata") or {}
     if not isinstance(meta, dict):
         meta = {}
     has_assignee = bool((ticket.get("assignee") or "").strip() and ticket.get("assignee") != "Unassigned")
-    has_reply = bool(
-        int(ticket.get("history_count") or 0) > 1
+    has_ai_reply = int(ticket.get("ai_reply_count") or 0) > 0
+    has_human_reply = bool(
+        int(ticket.get("human_reply_count") or 0) > 0
+        or has_assignee
         or bool(str(meta.get("agent_first_reply") or "").strip())
         or ticket.get("status") in ("In Progress", "Resolved", "Closed")
     )
     has_resolution = is_meaningful_resolution(ticket.get("resolution_note"))
 
     seat_created = ("active-created", "Customer ticket created")
-    seat_assigned = (
-        ("active-reply", f"Assigned: {ticket.get('assignee')}")
-        if has_assignee
-        else ("empty", "Unassigned")
+    seat_human = (
+        ("active-human", f"Human update / assignee: {ticket.get('assignee')}")
+        if has_human_reply
+        else ("empty", "Awaiting human response")
     )
-    seat_reply = (
-        ("active-reply", "Agent response / update logged")
-        if has_reply
-        else ("empty", "Awaiting agent response")
+    seat_ai = (
+        ("active-ai", "AI draft reply recorded")
+        if has_ai_reply
+        else ("empty", "No AI response saved")
     )
     seat_resolved = (
         ("active-resolved", "Meaningful resolution recorded")
@@ -862,8 +894,12 @@ def _compute_chair_states(ticket: dict[str, Any], chair_count: int) -> list[tupl
         else ("empty", "No verified resolution yet")
     )
     if chair_count == 2:
-        return [seat_created, seat_resolved if has_resolution else seat_reply]
-    return [seat_created, seat_assigned, seat_reply, seat_resolved]
+        if has_resolution:
+            return [seat_created, seat_resolved]
+        if has_ai_reply:
+            return [seat_created, seat_ai]
+        return [seat_created, seat_human]
+    return [seat_created, seat_human, seat_ai, seat_resolved]
 
 
 def _build_chairs_html(orientation: str, states: list[tuple[str, str]]) -> str:
@@ -1114,7 +1150,7 @@ def _render_formal_charts(stats: dict[str, Any]) -> None:
                 "Priority:N",
                 scale=alt.Scale(
                     domain=["Low", "Medium", "High", "Urgent"],
-                    range=["#D7D6D0", "#B5B4AD", "#7F9B20", "#C6F135"],
+                    range=["#D7D6D0", "#B5B4AD", "#7F9B20", "#8BA33E"],
                 ),
                 legend=None,
             ),
@@ -1145,7 +1181,7 @@ def _render_formal_charts(stats: dict[str, Any]) -> None:
                 y=alt.Y("Area:N", sort="-x", title=None, axis=alt.Axis(labelColor="#434343", labelFontSize=11.5, labelLimit=180)),
                 x=alt.X("Tickets:Q", title=None, axis=alt.Axis(gridColor="#ECEBE7", labelColor="#6E6D69", labelFontSize=11, format=",d")),
             )
-            bars_a = base_a.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, height=20, color="#9BC418").encode(
+            bars_a = base_a.mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, height=20, color="#839B38").encode(
                 tooltip=["Area:N", alt.Tooltip("Tickets:Q", format=",d")],
             )
             labels_a = base_a.mark_text(align="left", dx=5, fontSize=11, fontWeight="bold", color="#2B2D30").encode(
@@ -1213,8 +1249,77 @@ def _render_all_tickets_canvas() -> None:
         if not ticket_obj:
             st.warning(f"Ticket T-{selected_tid} was not found in Neon.")
         else:
-            _section_header(f"Ticket T-{selected_tid} Details", "Complete live ticket record, response metadata, and audit history.")
+            _section_header(f"Ticket T-{selected_tid} Details", "Complete live ticket record, AI assistance, similar tickets, KB references, and audit history.")
             _render_ticket_card(ticket_obj)
+
+            # Inline AI Assistant & Similar Solutions right inside Ticket Details
+            st.divider()
+            st.markdown("#### AI Assistant, Similar Resolved Tickets & KB References")
+            ai_c1, ai_c2 = st.columns([1.2, 1.2])
+            with ai_c1:
+                find_sim_btn = st.button("Find Similar Tickets & KB Docs", use_container_width=True, key=f"td_sim_{selected_tid}")
+            with ai_c2:
+                draft_ai_btn = st.button("Draft AI Reply & Save to Ticket", type="primary", use_container_width=True, key=f"td_rag_{selected_tid}")
+
+            query_text = f"{ticket_obj['subject']}\n{ticket_obj['description']}"
+            if find_sim_btn:
+                with st.spinner("Searching pgvector for similar resolved tickets and KB chunks..."):
+                    ctx = retrieve_rag_context(
+                        query_text,
+                        top_k_tickets=4,
+                        top_k_docs=3,
+                        exclude_ticket_id=selected_tid,
+                    )
+                st.session_state[f"td_sim_ctx_{selected_tid}"] = ctx
+
+            if draft_ai_btn:
+                with st.spinner("Drafting grounded AI reply and saving to ticket history..."):
+                    rag_res = draft_rag_reply(query_text)
+                if rag_res.status == "ok":
+                    record_ai_reply_history(
+                        selected_tid,
+                        reply_text=rag_res.reply,
+                        provider=rag_res.provider_used,
+                        model=rag_res.model_used,
+                    )
+                    _invalidate_read_cache()
+                st.session_state[f"td_rag_res_{selected_tid}"] = rag_res
+
+            rag_saved = st.session_state.get(f"td_rag_res_{selected_tid}")
+            if rag_saved:
+                if rag_saved.status == "ok":
+                    st.success(f"AI reply saved to history ({rag_saved.provider_used} / {rag_saved.model_used}). The AI chair on the workspace canvas is now updated.")
+                    st.markdown(rag_saved.reply)
+                    with st.expander("Copy AI Reply"):
+                        st.code(rag_saved.reply, language="markdown")
+                elif rag_saved.status == "not_found":
+                    st.warning(rag_saved.reply)
+                else:
+                    st.error(rag_saved.reply)
+
+            sim_ctx = st.session_state.get(f"td_sim_ctx_{selected_tid}") or (
+                {"tickets": rag_saved.cited_tickets, "docs": rag_saved.cited_docs}
+                if rag_saved and (rag_saved.cited_tickets or rag_saved.cited_docs)
+                else None
+            )
+            if sim_ctx:
+                sc_t, sc_d = st.columns(2)
+                with sc_t:
+                    st.markdown("**Similar Resolved Tickets**")
+                    if not sim_ctx["tickets"]:
+                        st.caption("No matching resolved tickets found.")
+                    for t in sim_ctx["tickets"]:
+                        with st.expander(f"T-{t['ticket_id']} | sim={t['similarity']:.3f}"):
+                            st.write(t["description"])
+                            st.success(f"Resolution: {t.get('resolution_note') or '-'}")
+                with sc_d:
+                    st.markdown("**Knowledge Base References**")
+                    if not sim_ctx["docs"]:
+                        st.caption("No matching KB chunks found.")
+                    for d in sim_ctx["docs"]:
+                        with st.expander(f"{d['doc_name']} chunk #{d['chunk_index']} | sim={d['similarity']:.3f}"):
+                            st.write(d["chunk_text"])
+
             st.divider()
             st.markdown("#### Update Status / Assignee / Resolution Note")
             _render_inline_update_form(ticket_obj, key_prefix="ws_upd")
@@ -1260,7 +1365,10 @@ def _render_all_tickets_canvas() -> None:
             f'<span class="tw-handle tl"></span><span class="tw-handle tr"></span>'
             f'<span class="tw-handle bl"></span><span class="tw-handle br"></span>'
             f'{selected_tag}'
-            f'<div class="tw-hover-topic">{_esc(topic_preview)}</div>'
+            f'<div class="tw-hover-topic">'
+            f'<span style="display:inline-block; font-size:9.5px; font-weight:700; text-transform:uppercase; '
+            f'letter-spacing:0.04em; background:#EBF0DA; color:#3F5113; padding:1px 6px; border-radius:4px; margin-right:6px;">'
+            f'{_esc(ticket["status"])}</span>{_esc(topic_preview)}</div>'
             f'<div class="tw-table-assembly {orientation}">'
             f'{chairs_html}'
             f'<div class="tw-table-top"><span class="tw-table-label">T-{tid}</span></div>'
@@ -1269,11 +1377,11 @@ def _render_all_tickets_canvas() -> None:
 
     stage_raw = (
         '<div class="tw-stage">'
-        '<svg class="tw-scribble-left" viewBox="0 0 90 160" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-12 20 C 42 10, 68 58, 22 92 C -10 116, 48 136, 70 112" stroke="#D5EF5A" stroke-width="2" stroke-linecap="round"/></svg>'
-        '<svg class="tw-scribble-bottom" viewBox="0 0 110 110" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-10 95 C 18 28, 72 44, 54 112" stroke="#D5EF5A" stroke-width="2" stroke-linecap="round"/></svg>'
+        '<svg class="tw-scribble-left" viewBox="0 0 90 160" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-12 20 C 42 10, 68 58, 22 92 C -10 116, 48 136, 70 112" stroke="#BACB7E" stroke-width="2" stroke-linecap="round"/></svg>'
+        '<svg class="tw-scribble-bottom" viewBox="0 0 110 110" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M-10 95 C 18 28, 72 44, 54 112" stroke="#BACB7E" stroke-width="2" stroke-linecap="round"/></svg>'
         '<div class="tw-centerpiece">'
         '<div class="tw-badge-wrap">'
-        '<svg class="tw-badge-svg" viewBox="0 0 160 52" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><path d="M12 29 C 16 9, 136 5, 148 23 C 156 36, 118 46, 70 46 C 24 46, 4 38, 12 22 C 20 8, 120 7, 144 26" stroke="#D5EF5A" stroke-width="1.9" stroke-linecap="round"/></svg>'
+        '<svg class="tw-badge-svg" viewBox="0 0 160 52" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><path d="M12 29 C 16 9, 136 5, 148 23 C 156 36, 118 46, 70 46 C 24 46, 4 38, 12 22 C 20 8, 120 7, 144 26" stroke="#BACB7E" stroke-width="1.9" stroke-linecap="round"/></svg>'
         '<span class="tw-badge-text">Ticket Workspace</span>'
         '</div>'
         '<h1 class="tw-headline">Manage IT Support<br/>Tickets Effortlessly</h1>'
@@ -1281,8 +1389,9 @@ def _render_all_tickets_canvas() -> None:
         f'{"".join(table_html_parts)}'
         '<div class="tw-legend">'
         '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#E7E6E0;"></span>Created</span>'
-        '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#E3F59A; border-color:#B4D734;"></span>Agent Reply / Assigned</span>'
-        '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#C6F135; border-color:#97BE19;"></span>Resolved</span>'
+        '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#DDE7C5; border-color:#93AA56;"></span>Human Reply</span>'
+        '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#DCE5F2; border-color:#6B84A8;"></span>AI Response</span>'
+        '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:#A9BE6B; border-color:#6B7F32;"></span>Resolved</span>'
         '<span class="tw-legend-item"><span class="tw-legend-dot" style="background:rgba(255,255,255,0.55);"></span>Waiting</span>'
         '</div></div>'
     )
@@ -1299,7 +1408,7 @@ def _render_all_tickets_canvas() -> None:
         )
 
     if st.session_state.get("ws_show_add", False):
-        st.markdown('<div class="tr-card" style="border-left:4px solid #C6F135;">', unsafe_allow_html=True)
+        st.markdown('<div class="tr-card" style="border-left:4px solid #8BA33E;">', unsafe_allow_html=True)
         tab_create(compact=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -1320,23 +1429,47 @@ def _render_all_tickets_canvas() -> None:
     with f5:
         tbl_source = st.selectbox("Source", ["All", "app", "kaggle", "demo"], index=0, key="ws_tbl_source", label_visibility="collapsed")
 
+    # Real SQL OFFSET Pagination (resets to page 1 whenever search/filters change)
+    page_size = 25
+    filter_sig = f"{tbl_query}|{tbl_status}|{tbl_priority}|{tbl_area}|{tbl_source}"
+    if st.session_state.get("ws_dir_filter_sig") != filter_sig:
+        st.session_state["ws_dir_filter_sig"] = filter_sig
+        st.session_state["ws_dir_page"] = 1
+
+    st_f = None if tbl_status == "All" else tbl_status
+    pr_f = None if tbl_priority == "All" else tbl_priority
+    ar_f = None if tbl_area == "All" else tbl_area
+    so_f = None if tbl_source == "All" else tbl_source
+
+    total_matches = _cached_table_count(tbl_query, st_f, pr_f, ar_f, so_f)
+    total_pages = max(1, (total_matches + page_size - 1) // page_size)
+    cur_page = max(1, min(int(st.session_state.get("ws_dir_page", 1)), total_pages))
+    st.session_state["ws_dir_page"] = cur_page
+    offset = (cur_page - 1) * page_size
+
     rows = _cached_table_tickets(
         query=tbl_query,
-        status_filter=None if tbl_status == "All" else tbl_status,
-        priority_filter=None if tbl_priority == "All" else tbl_priority,
-        product_area_filter=None if tbl_area == "All" else tbl_area,
-        source_filter=None if tbl_source == "All" else tbl_source,
-        limit=100,
+        status_filter=st_f,
+        priority_filter=pr_f,
+        product_area_filter=ar_f,
+        source_filter=so_f,
+        limit=page_size,
+        offset=offset,
     )
     if not rows:
         st.info("No tickets match your current search and filters.")
     else:
-        st.caption(f"Showing {len(rows)} matching ticket(s) (latest 100). Click any Ticket ID to open its full details.")
+        start_num = offset + 1
+        end_num = offset + len(rows)
+        st.caption(
+            f"Showing {start_num:,}–{end_num:,} of {total_matches:,} matching ticket(s) "
+            f"(Page {cur_page} of {total_pages}). Click any Ticket ID to open its full details."
+        )
         dir_rows = []
         for r in rows:
             tid = int(r["ticket_id"])
             subj = (r["subject"] or "")
-            subj_disp = subj[:72] + ("..." if len(subj) > 72 else "")
+            subj_disp = subj[:68] + ("..." if len(subj) > 68 else "")
             dir_rows.append(
                 f"<tr>"
                 f"<td><a class='tr-tid-link' href='?filter=All%20Tickets&ticket_id={tid}' target='_self'>T-{tid}</a></td>"
@@ -1346,29 +1479,30 @@ def _render_all_tickets_canvas() -> None:
                 f"<td>{_esc(r['product_area'])}</td>"
                 f"<td>{_esc(r['assignee'])}</td>"
                 f"<td style='text-align:right;'>{int(r['history_count'] or 0)}</td>"
-                f"<td>{_esc(r['source'])}</td>"
+                f"<td style='white-space:nowrap;'>{_esc(_format_ts(r['created_at']))}</td>"
                 f"<td style='white-space:nowrap;'>{_esc(_format_ts(r['updated_at']))}</td>"
                 f"</tr>"
             )
         _render_light_table_html(
-            ["Ticket", "Subject", "Status", "Priority", "Product Area", "Assignee", "Responses", "Source", "Updated"],
+            ["Ticket", "Subject", "Status", "Priority", "Product Area", "Assignee", "Responses", "Created", "Updated"],
             dir_rows,
-            max_height=420,
+            max_height=460,
         )
 
-        p1, p2 = st.columns([3, 1])
-        with p1:
-            pick_label = st.selectbox(
-                "Quick open ticket details",
-                [f"T-{r['ticket_id']} — {r['subject'][:68]}" for r in rows],
-                key="ws_quick_pick",
-                label_visibility="collapsed",
+        pg_l, pg_m, pg_r = st.columns([1.1, 2.8, 1.1])
+        with pg_l:
+            if st.button("Previous Page", disabled=(cur_page <= 1), use_container_width=True, key="ws_pg_prev"):
+                st.session_state["ws_dir_page"] = cur_page - 1
+                st.rerun()
+        with pg_m:
+            st.markdown(
+                f"<div style='text-align:center; padding-top:0.45rem; font-size:0.84rem; color:#5C5B57;'>"
+                f"Page <strong>{cur_page}</strong> of <strong>{total_pages}</strong> &middot; {total_matches:,} total ticket(s)</div>",
+                unsafe_allow_html=True,
             )
-        with p2:
-            if st.button("Open Selected Ticket", use_container_width=True, key="ws_open_pick"):
-                picked_id = int(pick_label.split(" ")[0].replace("T-", ""))
-                st.session_state["ws_selected_tid"] = picked_id
-                st.query_params["ticket_id"] = str(picked_id)
+        with pg_r:
+            if st.button("Next Page", disabled=(cur_page >= total_pages), use_container_width=True, key="ws_pg_next"):
+                st.session_state["ws_dir_page"] = cur_page + 1
                 st.rerun()
 
 
@@ -1465,7 +1599,7 @@ def _render_open_view() -> None:
             ):
                 st.write(f"**Issue:** {s['description']}")
                 st.markdown(
-                    f'<div class="tr-card" style="border-left:4px solid #C6F135; margin-top:0.5rem;">'
+                    f'<div class="tr-card" style="border-left:4px solid #8BA33E; margin-top:0.5rem;">'
                     f'<div class="tr-card-title">Recorded Resolution</div>'
                     f'<div style="color:#1C1C1B;">{_esc(s["resolution_note"])}</div>'
                     f'</div>',
@@ -1778,7 +1912,7 @@ def tab_create(compact: bool = False) -> None:
     sbs_res = st.session_state.get(f"{prefix}_sbs_result")
     if sbs_res:
         st.markdown(
-            '<div class="tr-card" style="border-left:4px solid #C6F135;">'
+            '<div class="tr-card" style="border-left:4px solid #8BA33E;">'
             '<div class="tr-card-title" style="color:#434343;">Existing Solution Found in Dataset</div>'
             '<div style="font-size:0.86rem; color:#434343;">'
             'We found matching resolved tickets / help docs before creating a duplicate ticket. '
@@ -2088,6 +2222,78 @@ def tab_radar() -> None:
             )
 
 
+def tab_kb() -> None:
+    """In-app Knowledge Base manager: browse, add, and update help docs (auto-chunked & embedded)."""
+    _section_header(
+        "Knowledge Base Manager",
+        "Add or update help documents directly from the app. Each document is split into overlapping chunks, "
+        "embedded with FastEmbed (384d), and immediately indexed for RAG and Solve Before Submit.",
+    )
+
+    with st.expander("Add or Update Help Document", expanded=True):
+        with st.form("kb_upsert_form", clear_on_submit=False):
+            c1, c2 = st.columns([1.4, 1.0])
+            with c1:
+                doc_name = st.text_input("Document Filename *", placeholder="e.g., vpn_setup_guide.md")
+                doc_title = st.text_input("Title *", placeholder="e.g., Corporate VPN Setup and Troubleshooting")
+            with c2:
+                doc_area = st.selectbox("Product Area", PRODUCT_AREAS, index=0)
+            doc_content = st.text_area(
+                "Markdown Content *",
+                height=180,
+                placeholder="Write clear troubleshooting steps (40+ characters). Longer docs split automatically into overlapping 180-word chunks...",
+            )
+            save_kb = st.form_submit_button("Chunk, Embed & Save Document", type="primary", use_container_width=True)
+
+        if save_kb:
+            try:
+                with st.spinner("Chunking, embedding with FastEmbed, and upserting into Neon kb_chunks..."):
+                    res = upsert_kb_document(
+                        doc_name=doc_name,
+                        title=doc_title,
+                        product_area=doc_area,
+                        content=doc_content,
+                    )
+                _invalidate_read_cache()
+                st.success(
+                    f"Saved `{res['doc_name']}` ({res['words']} words -> {res['chunks']} embedded chunk(s)). "
+                    "It is now searchable immediately in RAG Reply and Solve Before Submit."
+                )
+            except Exception as exc:
+                st.error(f"Could not save knowledge document: {exc}")
+
+    st.divider()
+    st.markdown("#### Indexed Knowledge Base Documents")
+    try:
+        docs = _cached_kb_documents()
+    except Exception as exc:
+        st.error(f"Could not load KB documents: {exc}")
+        return
+
+    if not docs:
+        st.info("No help documents indexed yet.")
+        return
+
+    kb_rows = [
+        (
+            f"<tr>"
+            f"<td><strong>{_esc(d['doc_name'])}</strong></td>"
+            f"<td>{_esc(d['title'])}</td>"
+            f"<td>{_esc(d['product_area'] or '-')}</td>"
+            f"<td style='text-align:right;'>{int(d['chunk_count'])}</td>"
+            f"<td style='text-align:right;'>{len((d['content'] or '').split())}</td>"
+            f"<td style='white-space:nowrap;'>{_esc(_format_ts(d['updated_at']))}</td>"
+            f"</tr>"
+        )
+        for d in docs
+    ]
+    _render_light_table_html(["File", "Title", "Area", "Chunks", "Words", "Updated"], kb_rows, max_height=300)
+
+    for d in docs:
+        with st.expander(f"Preview: {d['doc_name']} ({int(d['chunk_count'])} chunk(s))"):
+            st.markdown(d["content"])
+
+
 def main() -> None:
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
     selected_view = render_sidebar()
@@ -2106,6 +2312,8 @@ def main() -> None:
         tab_search()
     elif selected_view == "RAG Reply":
         tab_rag()
+    elif selected_view == "Knowledge Base":
+        tab_kb()
     elif selected_view == "Incident Radar":
         tab_radar()
 

@@ -71,6 +71,88 @@ Neon PostgreSQL hosts both transactional and vector tables inside a single datab
 - **`kb_documents` & `kb_chunks`:** Separate tables storing full Markdown help guides and overlapping 180-word chunks (`35`-word overlap) with `vector(384)` HNSW index.
 - **`incidents` & `incident_tickets`:** Detected Incident Radar clusters and member ticket mappings.
 
+### Database Schema ER Diagram
+
+```mermaid
+erDiagram
+    tickets ||--o{ ticket_history : "logs changes & AI replies"
+    tickets ||--o{ ticket_embeddings : "indexed into"
+    kb_documents ||--o{ kb_chunks : "split into"
+    incidents ||--o{ incident_tickets : "groups"
+    tickets ||--o{ incident_tickets : "belongs to"
+
+    tickets {
+        bigint ticket_id PK "DEFAULT nextval('ticket_id_seq')"
+        text external_id UK
+        text subject
+        text description
+        text product_area
+        text issue_type
+        text priority
+        text status "Open | In Progress | Resolved | Closed"
+        text assignee
+        text resolution_note
+        text source "app | kaggle | demo"
+        jsonb metadata
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz resolved_at
+        timestamptz closed_at
+    }
+    ticket_history {
+        bigserial history_id PK
+        bigint ticket_id FK
+        text field_changed
+        text old_value
+        text new_value
+        text note
+        text changed_by
+        timestamptz changed_at
+    }
+    ticket_embeddings {
+        bigserial embedding_id PK
+        bigint ticket_id FK
+        int chunk_index
+        text embedded_text
+        vector_384 embedding "HNSW cosine"
+        jsonb metadata "has_verified_solution"
+        timestamptz updated_at
+    }
+    kb_documents {
+        bigserial doc_id PK
+        text doc_name UK
+        text title
+        text product_area
+        text content
+        timestamptz updated_at
+    }
+    kb_chunks {
+        bigserial chunk_id PK
+        bigint doc_id FK
+        text doc_name
+        int chunk_index
+        text chunk_text
+        vector_384 embedding "HNSW cosine"
+        jsonb metadata
+    }
+    incidents {
+        bigserial incident_id PK
+        text title
+        text summary
+        text product_area
+        text status "Active | Acknowledged | Resolved"
+        int ticket_count
+        int window_minutes
+        real similarity_threshold
+        vector_384 centroid_embedding
+    }
+    incident_tickets {
+        bigint incident_id PK,FK
+        bigint ticket_id PK,FK
+        real similarity_score
+    }
+```
+
 ## 8. Dataset Details
 - Source: Kaggle `ahsanneural/synthetic-it-support-tickets` (100,000 rows x 20 columns).
 - Current live Neon database holds **10,000 tickets + 10,000 vectors + 12 KB chunks** (~43 MB / 1 GB Neon free limit; 100k projected ~350–430 MB).
