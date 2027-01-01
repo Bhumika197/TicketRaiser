@@ -5,8 +5,11 @@
 .streamlit/secrets.toml
 .neon
 
-# Node / Neon CLI artifacts
+# Node / Neon CLI leftovers (not used by Python app)
 node_modules/
+neon.ts
+package.json
+package-lock.json
 
 # Python
 __pycache__/
@@ -34,5 +37,3 @@ fastembed_cache/
 Thumbs.db
 .vscode/
 .idea/
-.neon
-node_modules/
