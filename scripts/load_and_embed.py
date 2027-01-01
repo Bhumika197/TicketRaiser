@@ -22,11 +22,13 @@ import csv
 import json
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from psycopg.types.json import Jsonb
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -296,6 +298,131 @@ def prepare_ticket_row(
     return ticket_tuple, chunk_specs
 
 
+def _embed_with_cache(
+    texts: list[str],
+    cache: dict[str, np.ndarray],
+) -> list[np.ndarray]:
+    """Embed only unseen unique strings, reusing cached unit-norm vectors."""
+    missing = list(dict.fromkeys(t for t in texts if t not in cache))
+    if missing:
+        chunk_size = 128
+        for i in range(0, len(missing), chunk_size):
+            batch = missing[i : i + chunk_size]
+            vecs = embed_texts(batch)
+            for txt, vec in zip(batch, vecs):
+                cache[txt] = vec
+    return [cache[t] for t in texts]
+
+
+def _format_vector_literal(vec: np.ndarray) -> str:
+    return "[" + ",".join(f"{float(x):.6f}" for x in vec) + "]"
+
+
+def _flush_copy(
+    conn: Any,
+    cur: Any,
+    ticket_batch: list[tuple[Any, ...]],
+    chunk_batch: list[tuple[int, int, str, dict[str, Any]]],
+    embed_cache: dict[str, np.ndarray],
+) -> int:
+    """Bulk-insert a batch into Neon using Postgres CSV COPY + staging tables."""
+    cur.execute(
+        """
+        CREATE TEMP TABLE IF NOT EXISTS _stg_tickets (
+            ticket_id bigint,
+            external_id text,
+            subject text,
+            description text,
+            product_area text,
+            issue_type text,
+            priority text,
+            status text,
+            assignee text,
+            resolution_note text,
+            source text,
+            metadata jsonb,
+            created_at timestamptz,
+            updated_at timestamptz
+        ) ON COMMIT DELETE ROWS
+        """
+    )
+    cur.execute(
+        """
+        CREATE TEMP TABLE IF NOT EXISTS _stg_embeddings (
+            ticket_id bigint,
+            chunk_index int,
+            embedded_text text,
+            embedding vector(384),
+            metadata jsonb
+        ) ON COMMIT DELETE ROWS
+        """
+    )
+
+    with cur.copy(
+        "COPY _stg_tickets ("
+        "ticket_id, external_id, subject, description, product_area, issue_type, "
+        "priority, status, assignee, resolution_note, source, metadata, created_at, updated_at"
+        ") FROM STDIN"
+    ) as copy:
+        for row in ticket_batch:
+            (
+                ticket_id, external_id, subject, description, product_area,
+                issue_type, priority, status, assignee, resolution_note,
+                source, meta_jsonb, created_at, updated_at,
+            ) = row
+            meta_str = json.dumps(meta_jsonb.obj) if isinstance(meta_jsonb, Jsonb) else json.dumps(meta_jsonb)
+            copy.write_row((
+                ticket_id, external_id, subject, description, product_area,
+                issue_type, priority, status, assignee, resolution_note,
+                source, meta_str, created_at, updated_at,
+            ))
+
+    cur.execute(
+        """
+        INSERT INTO tickets (
+            ticket_id, external_id, subject, description, product_area,
+            issue_type, priority, status, assignee, resolution_note,
+            source, metadata, created_at, updated_at
+        )
+        SELECT
+            ticket_id, external_id, subject, description, product_area,
+            issue_type, priority, status, assignee, resolution_note,
+            source, metadata, COALESCE(created_at, NOW()), COALESCE(updated_at, NOW())
+        FROM _stg_tickets
+        ON CONFLICT (ticket_id) DO NOTHING
+        """
+    )
+
+    embedded_count = 0
+    if chunk_batch:
+        texts = [item[2] for item in chunk_batch]
+        vectors = _embed_with_cache(texts, embed_cache)
+        with cur.copy(
+            "COPY _stg_embeddings (ticket_id, chunk_index, embedded_text, embedding, metadata) FROM STDIN"
+        ) as copy:
+            for (tid, cidx, ctxt, meta), vec in zip(chunk_batch, vectors):
+                copy.write_row((tid, cidx, ctxt, _format_vector_literal(vec), json.dumps(meta)))
+
+        cur.execute(
+            """
+            INSERT INTO ticket_embeddings (
+                ticket_id, chunk_index, embedded_text, embedding, metadata, updated_at
+            )
+            SELECT ticket_id, chunk_index, embedded_text, embedding, metadata, NOW()
+            FROM _stg_embeddings
+            ON CONFLICT (ticket_id, chunk_index) DO UPDATE SET
+                embedded_text = EXCLUDED.embedded_text,
+                embedding = EXCLUDED.embedding,
+                metadata = EXCLUDED.metadata,
+                updated_at = NOW()
+            """
+        )
+        embedded_count = len(chunk_batch)
+
+    conn.commit()
+    return embedded_count
+
+
 def load_csv_to_neon(
     csv_path: Path,
     column_map: dict[str, str | None],
@@ -303,6 +430,7 @@ def load_csv_to_neon(
     limit: int | None = 10_000,
     batch_size: int = 128,
     source: str = "kaggle",
+    fast_copy: bool = False,
 ) -> dict[str, Any]:
     """Stream CSV rows in low-RAM batches, embed via FastEmbed, and upsert to Neon."""
     if not csv_path.exists():
@@ -314,10 +442,12 @@ def load_csv_to_neon(
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
 
+    t0 = time.time()
     end_row = None if limit is None else start_row + limit
     processed = 0
     embedded_chunks = 0
     max_ticket_id = 0
+    embed_cache: dict[str, np.ndarray] = {}
 
     with csv_path.open("r", encoding="utf-8-sig", newline="") as fh:
         reader = csv.DictReader(fh)
@@ -336,43 +466,46 @@ def load_csv_to_neon(
                     nonlocal embedded_chunks
                     if not ticket_batch:
                         return
-                    cur.executemany(
-                        """
-                        INSERT INTO tickets (
-                            ticket_id, external_id, subject, description, product_area,
-                            issue_type, priority, status, assignee, resolution_note,
-                            source, metadata, created_at, updated_at
-                        ) VALUES (
-                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                            COALESCE(%s, NOW()), COALESCE(%s, NOW())
-                        )
-                        ON CONFLICT (ticket_id) DO NOTHING
-                        """,
-                        ticket_batch,
-                    )
-                    if chunk_batch:
-                        texts = [item[2] for item in chunk_batch]
-                        vectors = embed_texts(texts)
-                        emb_rows = [
-                            (tid, cidx, ctxt, vec.tolist(), Jsonb(meta))
-                            for (tid, cidx, ctxt, meta), vec in zip(chunk_batch, vectors)
-                        ]
+                    if fast_copy:
+                        embedded_chunks += _flush_copy(conn, cur, ticket_batch, chunk_batch, embed_cache)
+                    else:
                         cur.executemany(
                             """
-                            INSERT INTO ticket_embeddings (
-                                ticket_id, chunk_index, embedded_text, embedding, metadata, updated_at
+                            INSERT INTO tickets (
+                                ticket_id, external_id, subject, description, product_area,
+                                issue_type, priority, status, assignee, resolution_note,
+                                source, metadata, created_at, updated_at
+                            ) VALUES (
+                                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                COALESCE(%s, NOW()), COALESCE(%s, NOW())
                             )
-                            VALUES (%s, %s, %s, %s, %s, NOW())
-                            ON CONFLICT (ticket_id, chunk_index) DO UPDATE SET
-                                embedded_text = EXCLUDED.embedded_text,
-                                embedding = EXCLUDED.embedding,
-                                metadata = EXCLUDED.metadata,
-                                updated_at = NOW()
+                            ON CONFLICT (ticket_id) DO NOTHING
                             """,
-                            emb_rows,
+                            ticket_batch,
                         )
-                        embedded_chunks += len(emb_rows)
-                    conn.commit()
+                        if chunk_batch:
+                            texts = [item[2] for item in chunk_batch]
+                            vectors = _embed_with_cache(texts, embed_cache)
+                            emb_rows = [
+                                (tid, cidx, ctxt, vec.tolist(), Jsonb(meta))
+                                for (tid, cidx, ctxt, meta), vec in zip(chunk_batch, vectors)
+                            ]
+                            cur.executemany(
+                                """
+                                INSERT INTO ticket_embeddings (
+                                    ticket_id, chunk_index, embedded_text, embedding, metadata, updated_at
+                                )
+                                VALUES (%s, %s, %s, %s, %s, NOW())
+                                ON CONFLICT (ticket_id, chunk_index) DO UPDATE SET
+                                    embedded_text = EXCLUDED.embedded_text,
+                                    embedding = EXCLUDED.embedding,
+                                    metadata = EXCLUDED.metadata,
+                                    updated_at = NOW()
+                                """,
+                                emb_rows,
+                            )
+                            embedded_chunks += len(emb_rows)
+                        conn.commit()
                     ticket_batch.clear()
                     chunk_batch.clear()
 
@@ -395,7 +528,12 @@ def load_csv_to_neon(
 
                     if len(ticket_batch) >= batch_size:
                         _flush()
-                        print(f"  Committed {processed:,} rows ({embedded_chunks:,} vectors)...")
+                        elapsed = time.time() - t0
+                        print(
+                            f"  Committed {processed:,} rows ({embedded_chunks:,} vectors, "
+                            f"{len(embed_cache):,} unique embedded, {elapsed:.1f}s)...",
+                            flush=True,
+                        )
 
                 _flush()
 
@@ -409,9 +547,11 @@ def load_csv_to_neon(
     return {
         "rows_processed": processed,
         "vectors_upserted": embedded_chunks,
+        "unique_texts_embedded": len(embed_cache),
         "max_batch_ticket_id": max_ticket_id,
         "ticket_id_seq": synced_seq,
         "next_app_ticket_id": synced_seq + 1,
+        "elapsed_seconds": round(time.time() - t0, 2),
     }
 
 
@@ -475,6 +615,11 @@ def main(argv: list[str] | None = None) -> int:
         default="kaggle",
         help="Value stored in tickets.source (default: kaggle).",
     )
+    parser.add_argument(
+        "--fast-copy",
+        action="store_true",
+        help="Use Postgres COPY into staging tables (much faster for 10k-100k remote loads).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -496,10 +641,13 @@ def main(argv: list[str] | None = None) -> int:
             limit=limit,
             batch_size=args.batch_size,
             source=args.source,
+            fast_copy=args.fast_copy,
         )
         print(
             f"\nDone! Rows processed: {result['rows_processed']:,} | "
             f"Vectors upserted: {result['vectors_upserted']:,} | "
+            f"Unique texts embedded: {result['unique_texts_embedded']:,} | "
+            f"Elapsed: {result['elapsed_seconds']}s | "
             f"Next app ticket ID: T-{result['next_app_ticket_id']}"
         )
         db_report = get_db_size_report()

@@ -20,6 +20,7 @@ Support teams answer the same questions repeatedly, and the old fix sits buried 
 - **Suggested replies:** drafts an answer with ticket and document citations. If nothing is similar enough, it says `"not found"` and skips the LLM.
 - **Incident Radar:** groups similar tickets arriving close together using cosine similarity, to surface a possible outage.
 - **Self-learning & Knowledge Base:** tickets resolved with meaningful notes are re-indexed immediately for future answers, and help docs can be added or updated directly inside the app.
+- **Live Model Switcher & Comparison Lab:** toggle side-by-side between **Pre-trained Neural Vectors** (`all-MiniLM-L6-v2` + `pgvector` HNSW) and a **Trained ML Model** (`TF-IDF + Logistic Regression` trained on all **100,000** Kaggle tickets).
 
 ## How it works
 
@@ -33,6 +34,7 @@ Query -> FastEmbed (384d) -> pgvector search (resolved tickets + help docs)
 | UI | Streamlit |
 | Database | Neon PostgreSQL with `pgvector` (HNSW cosine index) |
 | Embeddings | `all-MiniLM-L6-v2` through FastEmbed (ONNX) |
+| Trained ML (alt) | `TF-IDF + Logistic Regression` (`29.4 KB`, trained on 100k Kaggle rows) |
 | LLM | Gemini API (`gemini-3.1-flash-lite`), with Groq fallback |
 
 ### Clever bits & design choices
@@ -170,12 +172,12 @@ It defaults to the verified column mapping for the [synthetic IT support dataset
 python -m pytest
 ```
 
-56 automated tests cover lifecycle rules, chunking, pagination, KB management, CSV bulk loading, Incident Radar clustering, threshold blocking, and LLM fallback. One embedding test needs internet access the first time to download the FastEmbed model.
+61 automated tests cover lifecycle rules, chunking, pagination, KB management, CSV bulk loading, trained ML classification/search, Incident Radar clustering, threshold blocking, and LLM fallback. One embedding test needs internet access the first time to download the FastEmbed model.
 
 ## Limitations
 
 - **No built-in login or user roles.** Anyone who can open the app can edit tickets (restrict access via Streamlit Cloud **Settings -> Sharing** if needed).
-- **Synthetic sample data:** the Kaggle CSV has only 96 unique messages and 9 resolution templates (39.89% empty), so answer quality on real production support logs is untested.
+- **Synthetic sample data:** all **100,000** Kaggle rows are loaded (`386 MB / 1 GB` on Neon), and the CSV has only 96 unique messages and 9 resolution templates (39.89% empty). That is why the trained TF-IDF model scores `100.00%` on a random 80/20 split but `50.70%` on unseen message phrasing — shown transparently inside **Model Comparison**.
 - **AI replies are drafts:** a human support agent should always review them before sending — especially for refunds, lockouts, or security issues.
 - **Free-tier limits:** Groq fallback is mock-tested only until `GROQ_API_KEY` is added; Streamlit Cloud Free runs one shared container (see `docs/scaling_and_security.md` for Cloud Run scaling).
 

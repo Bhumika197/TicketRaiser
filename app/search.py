@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.db import fetch_all
+from app.db import fetch_all, get_conn
 from app.embeddings import embed_text
 
 # Known synthetic non-fix resolutions discovered during CSV inspection
@@ -91,7 +91,17 @@ def _search_tickets_by_vector(
         ORDER BY similarity DESC
         LIMIT %s
     """
-    rows = fetch_all(sql, params)
+    if conditions:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                # pgvector 0.8+ iterative scan prevents HNSW post-filtering from returning
+                # empty results when many duplicate unfiltered vectors rank above matches.
+                cur.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+                cur.execute("SET LOCAL hnsw.ef_search = 100")
+                cur.execute(sql, params)
+                rows = list(cur.fetchall())
+    else:
+        rows = fetch_all(sql, params)
     for row in rows:
         row["similarity"] = float(row["similarity"])
     return rows
@@ -132,7 +142,17 @@ def _search_kb_by_vector(
         ORDER BY c.embedding <=> %s::vector
         LIMIT %s
     """
-    rows = fetch_all(sql, params)
+    if conditions:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                # pgvector 0.8+ iterative scan prevents HNSW post-filtering from returning
+                # empty results when many duplicate unfiltered vectors rank above matches.
+                cur.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+                cur.execute("SET LOCAL hnsw.ef_search = 100")
+                cur.execute(sql, params)
+                rows = list(cur.fetchall())
+    else:
+        rows = fetch_all(sql, params)
     for row in rows:
         row["similarity"] = float(row["similarity"])
     return rows

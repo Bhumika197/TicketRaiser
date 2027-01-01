@@ -42,6 +42,12 @@ from app.radar import (  # noqa: E402
     seed_login_demo_tickets,
 )
 from app.kb import list_kb_documents, upsert_kb_document  # noqa: E402
+from app.ml_model import (  # noqa: E402
+    get_ml_model_metrics,
+    is_ml_model_available,
+    predict_issue_type,
+    search_tickets_tfidf,
+)
 from app.rag import _is_placeholder, draft_rag_reply  # noqa: E402
 from app.search import find_solve_before_submit_suggestions, retrieve_rag_context, search_tickets  # noqa: E402
 from app.tickets import (  # noqa: E402
@@ -80,6 +86,7 @@ NAV_SECTIONS = (
     "RAG Reply",
     "Knowledge Base",
     "Incident Radar",
+    "Model Comparison",
 )
 
 # Exact spatial composition matching the reference screenshot (All Tickets canvas)
@@ -1055,6 +1062,11 @@ def render_sidebar() -> str:
         if not _is_placeholder(fallback_key)
         else '<span class="tr-pill tr-pill-neutral">Optional</span>'
     )
+    ml_badge = (
+        '<span class="tr-pill tr-pill-ok">Ready</span>'
+        if is_ml_model_available()
+        else '<span class="tr-pill tr-pill-warn">Missing</span>'
+    )
 
     st.sidebar.markdown(
         '<div class="tr-brand">TicketRaiser<span class="tr-brand-dot">.</span></div>'
@@ -1070,6 +1082,7 @@ def render_sidebar() -> str:
         f'<div class="tr-sidebar-row"><span>Primary ({_esc(cfg.llm_provider)})</span>{prim_badge}</div>'
         f'<div class="tr-sidebar-row"><span>Fallback ({_esc(cfg.llm_fallback_provider)})</span>{fb_badge}</div>'
         f'<div class="tr-sidebar-row"><span>Embedding Dim</span><strong>{_esc(cfg.embedding_dim)}d</strong></div>'
+        f'<div class="tr-sidebar-row"><span>Trained ML (100k)</span>{ml_badge}</div>'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -2035,26 +2048,84 @@ def tab_update() -> None:
 
 
 def tab_search() -> None:
-    _section_header("Semantic Ticket Search", "Search tickets by meaning using FastEmbed (<code>all-MiniLM-L6-v2</code>) and Neon <code>pgvector</code>.")
+    _section_header(
+        "Semantic Ticket Search",
+        "Switch live between <strong>Pre-trained Neural Vectors</strong> (FastEmbed + Neon <code>pgvector</code>) "
+        "and the <strong>Trained ML Model</strong> (TF-IDF + Logistic Regression trained on 100k Kaggle tickets).",
+    )
+    engine_options = ["Pre-trained Vector (FastEmbed + pgvector)"]
+    if is_ml_model_available():
+        engine_options.append("Trained ML (TF-IDF + LogReg on 100k)")
+    selected_engine = st.radio(
+        "Retrieval Engine",
+        engine_options,
+        horizontal=True,
+        key="search_engine_switcher",
+    )
+
     col_q, col_k = st.columns([3, 1])
     with col_q:
         query = st.text_input("Search query", placeholder="e.g., Find similar login issues or MFA verification code failing", key="semantic_search_query")
     with col_k:
         top_k = st.slider("Results", 3, 20, 8)
-    f1, f2, f3 = st.columns(3)
-    with f1:
-        status_opt = st.selectbox("Status filter", ["All", *STATUS_ORDER], index=0, key="search_status_filter")
-    with f2:
-        area_opt = st.selectbox("Product area filter", ["All", *PRODUCT_AREAS], index=0, key="search_area_filter")
-    with f3:
-        st.write("")
-        st.write("")
-        only_resolved = st.checkbox("Only resolved with real fix", value=False)
+
+    if selected_engine.startswith("Pre-trained Vector"):
+        f1, f2, f3 = st.columns(3)
+        with f1:
+            status_opt = st.selectbox("Status filter", ["All", *STATUS_ORDER], index=0, key="search_status_filter")
+        with f2:
+            area_opt = st.selectbox("Product area filter", ["All", *PRODUCT_AREAS], index=0, key="search_area_filter")
+        with f3:
+            st.write("")
+            st.write("")
+            only_resolved = st.checkbox("Only resolved with real fix", value=False)
+    else:
+        status_opt, area_opt, only_resolved = "All", "All", False
 
     if st.button("Search Similar Tickets", type="primary"):
         if not query.strip():
             st.warning("Enter a search query first.")
             return
+        if selected_engine.startswith("Trained ML"):
+            try:
+                pred = predict_issue_type(query, top_k=3)
+                hits = search_tickets_tfidf(query, limit=top_k)
+                st.markdown(
+                    f'<div class="tr-card"><div class="tr-card-title">Trained ML Prediction</div>'
+                    f'<div style="font-size:1.15rem;font-weight:700;color:#141413;">'
+                    f'{_esc(pred["label"])} '
+                    f'<span class="tr-pill tr-pill-ok">{pred["confidence"] * 100:.1f}% confidence</span></div>'
+                    f'<div style="font-size:0.84rem;color:#666560;margin-top:0.35rem;">'
+                    f'Model: {_esc(pred["model_name"])}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                for p in pred["top_predictions"]:
+                    pct = int(round(p["confidence"] * 100))
+                    st.markdown(
+                        f'<div style="margin:0.35rem 0;">'
+                        f'<span style="font-size:0.85rem;font-weight:600;color:#1C1C1B;">{_esc(p["label"])}</span> '
+                        f'<span style="font-size:0.82rem;color:#666560;">({pct}%)</span>'
+                        f'{_pixel_progress_bar_html(pct, total_blocks=20)}</div>',
+                        unsafe_allow_html=True,
+                    )
+                if not hits:
+                    st.info("No matching TF-IDF resolved patterns found for that wording.")
+                    return
+                st.success(f"Found {len(hits)} matching resolved pattern(s) from the 100,000-row Kaggle training index.")
+                for h in hits:
+                    with st.expander(
+                        f"T-{h['ticket_id']} | TF-IDF: {h['similarity']:.3f} | "
+                        f"{h['issue_type']} ({h['support_count']:,} resolved) | {h['subject']}"
+                    ):
+                        st.markdown(
+                            f"**Product Area:** `{h['product_area']}` | **Issue Type:** `{h['issue_type']}` | "
+                            f"**Occurrences in 100k:** `{h['support_count']:,}`"
+                        )
+                        st.success(f"Most common resolution: {h['resolution_note']}")
+            except Exception as exc:
+                st.error(f"Trained ML search failed: {exc}")
+            return
+
         try:
             with st.spinner("Embedding query and searching pgvector..."):
                 hits = search_tickets(
@@ -2067,7 +2138,7 @@ def tab_search() -> None:
             if not hits:
                 st.info("No matching tickets found for your filters.")
                 return
-            st.success(f"Found {len(hits)} similar ticket(s).")
+            st.success(f"Found {len(hits)} similar ticket(s) via Neon pgvector.")
             for h in hits:
                 with st.expander(f"T-{h['ticket_id']} | Similarity: {h['similarity']:.3f} | {h['status']} | {h['subject']}"):
                     st.markdown(f"**Product Area:** `{h['product_area']}` | **Priority:** `{h['priority']}` | **Assignee:** `{h['assignee']}` | **Source:** `{h['source']}`")
@@ -2313,6 +2384,97 @@ def tab_kb() -> None:
             st.markdown(d["content"])
 
 
+def tab_model_compare() -> None:
+    _section_header(
+        "Model Comparison Lab",
+        "Compare both approaches live on the exact same ticket query: "
+        "<strong>Pre-trained Neural Embeddings</strong> vs. <strong>Trained TF-IDF + Logistic Regression</strong>.",
+    )
+    metrics = get_ml_model_metrics()
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown(
+            '<div class="tr-card">'
+            '<div class="tr-card-title">Model 1 — Pre-trained Neural (Default)</div>'
+            '<div style="font-size:1.05rem;font-weight:700;color:#141413;margin-bottom:0.4rem;">'
+            'FastEmbed all-MiniLM-L6-v2 + Neon pgvector</div>'
+            '<div style="font-size:0.86rem;color:#44433E;line-height:1.55;">'
+            '384-dim dense vectors with HNSW cosine index.<br>'
+            'Understands paraphrasing and brand-new phrasing.<br>'
+            'Indexes live app tickets and KB docs immediately (no retraining).'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
+    with col_b:
+        if metrics:
+            strat_pct = metrics["stratified_80_20_accuracy"] * 100
+            grp_pct = metrics["unseen_message_group_accuracy"] * 100
+            st.markdown(
+                f'<div class="tr-card">'
+                f'<div class="tr-card-title">Model 2 — Trained on Kaggle 100k</div>'
+                f'<div style="font-size:1.05rem;font-weight:700;color:#141413;margin-bottom:0.4rem;">'
+                f'TF-IDF + Logistic Regression ({_esc(metrics.get("artifact_size_kb", "-"))} KB)</div>'
+                f'<div style="font-size:0.86rem;color:#44433E;line-height:1.55;">'
+                f'Trained rows: <strong>{metrics["training_rows"]:,}</strong> '
+                f'({metrics["unique_messages"]:,} unique messages, {metrics["num_classes"]} classes).<br>'
+                f'Stratified 80/20 accuracy: <strong>{strat_pct:.2f}%</strong> (template-match test).<br>'
+                f'Unseen-message accuracy: <strong>{grp_pct:.2f}%</strong> (new-phrasing test).'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+            st.caption(metrics.get("note", ""))
+        else:
+            st.warning("Trained ML bundle not found. Run: `python scripts/train_model.py`")
+
+    st.divider()
+    sample_query = st.text_input(
+        "Test both models on the same ticket message",
+        value="My authenticator app 6-digit code fails after I switched to a new phone",
+        key="compare_query_input",
+    )
+    if st.button("Run Side-by-Side Comparison", type="primary"):
+        if not sample_query.strip():
+            st.warning("Enter a test message first.")
+            return
+        left, right = st.columns(2)
+        with left:
+            st.markdown("#### Model 1: FastEmbed + pgvector")
+            try:
+                with st.spinner("Querying Neon pgvector..."):
+                    vec_hits = search_tickets(sample_query, limit=3, only_with_real_resolution=True)
+                if not vec_hits:
+                    st.info("No matching vector tickets found.")
+                for h in vec_hits:
+                    st.markdown(
+                        f"**T-{h['ticket_id']}** (`sim={h['similarity']:.3f}`) — {h['subject']}  \n"
+                        f"Fix: {h.get('resolution_note') or '-'}"
+                    )
+            except Exception as exc:
+                st.error(f"Vector search failed: {exc}")
+        with right:
+            st.markdown("#### Model 2: Trained TF-IDF + LogReg")
+            if not is_ml_model_available():
+                st.warning("Trained model unavailable.")
+            else:
+                try:
+                    pred = predict_issue_type(sample_query, top_k=3)
+                    st.markdown(
+                        f"**Predicted `issue_type`:** `{pred['label']}` "
+                        f"(`{pred['confidence'] * 100:.1f}%` confidence)"
+                    )
+                    ml_hits = search_tickets_tfidf(sample_query, limit=3)
+                    if not ml_hits:
+                        st.info("No lexical TF-IDF match above threshold (shows exact-word limit vs neural vectors!).")
+                    for h in ml_hits:
+                        st.markdown(
+                            f"**T-{h['ticket_id']}** (`tfidf={h['similarity']:.3f}`, "
+                            f"{h['support_count']:,}x) — {h['subject']}  \n"
+                            f"Fix: {h['resolution_note']}"
+                        )
+                except Exception as exc:
+                    st.error(f"Trained ML failed: {exc}")
+
+
 def main() -> None:
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
     _sanitize_url_params()
@@ -2336,6 +2498,8 @@ def main() -> None:
         tab_kb()
     elif selected_view == "Incident Radar":
         tab_radar()
+    elif selected_view == "Model Comparison":
+        tab_model_compare()
 
 
 if __name__ == "__main__":
