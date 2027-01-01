@@ -1,6 +1,6 @@
 """Lightweight embedding wrapper (FastEmbed ONNX — no PyTorch) and text chunker.
 
-Uses the exact same model and text formatting locally and in Google Colab:
+Uses the exact same model and text formatting across the live app and bulk CSV loader:
     sentence-transformers/all-MiniLM-L6-v2 (384 dims, max 256 tokens)
 """
 
@@ -71,7 +71,7 @@ def build_ticket_embedding_text(
     status: str | None = None,
     resolution_note: str | None = None,
 ) -> str:
-    """Format ticket fields consistently for Colab bulk load and live app upserts."""
+    """Format ticket fields consistently for bulk CSV loading and live app upserts."""
     parts = [
         f"Subject: {(subject or '').strip()}",
         f"Product Area: {(product_area or '').strip()}",

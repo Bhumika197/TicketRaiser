@@ -2,6 +2,8 @@
 
 An IT support ticket system that checks whether a problem has already been solved before you raise it again.
 
+**Live :** https://ticketraiser.streamlit.app
+
 **Live app:** https://ticketraiser.streamlit.app
 
 ---
@@ -60,7 +62,7 @@ flowchart LR
     Radar --> DB
     RAG --> Gemini[Gemini Primary]
     RAG -.optional fallback.-> Groq[Groq Fallback]
-    Colab[Google Colab One-Time Loader] --> DB
+    Loader[scripts/load_and_embed.py] --> DB
 ```
 
 ```mermaid
@@ -153,7 +155,14 @@ python scripts/ingest_kb.py  # load 3 sample help docs
 streamlit run app/main.py
 ```
 
-To load sample tickets, run `notebooks/load_and_embed.ipynb` in Google Colab. It uses the [synthetic IT support dataset from Kaggle](https://www.kaggle.com/datasets/ahsanneural/synthetic-it-support-tickets) and loads 10,000 rows first (with an option to load all 100,000 after checking DB size).
+To load sample or new tickets from any CSV directly on your machine (no Colab required):
+
+```bash
+python scripts/load_and_embed.py --csv path/to/tickets.csv --inspect-only
+python scripts/load_and_embed.py --csv path/to/tickets.csv --limit 10000
+```
+
+It defaults to the verified column mapping for the [synthetic IT support dataset from Kaggle](https://www.kaggle.com/datasets/ahsanneural/synthetic-it-support-tickets) (pass `--column-map map.json` for custom schemas, and `--full` to load all rows after checking DB size). New tickets created or resolved inside the app are embedded automatically — you never need to re-run this script for normal use.
 
 ## Tests
 
@@ -161,7 +170,7 @@ To load sample tickets, run `notebooks/load_and_embed.ipynb` in Google Colab. It
 python -m pytest
 ```
 
-52 automated tests cover lifecycle rules, chunking, pagination, KB management, Incident Radar clustering, threshold blocking, and LLM fallback. One embedding test needs internet access the first time to download the FastEmbed model.
+56 automated tests cover lifecycle rules, chunking, pagination, KB management, CSV bulk loading, Incident Radar clustering, threshold blocking, and LLM fallback. One embedding test needs internet access the first time to download the FastEmbed model.
 
 ## Limitations
 

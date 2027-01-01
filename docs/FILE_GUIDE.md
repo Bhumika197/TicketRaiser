@@ -43,7 +43,7 @@ Every file in this repository explained in **exactly 5 lines**: **Why**, **What*
 - **Why:** Gives reviewers, judges, and new developers one complete project overview.
 - **What:** Problem, objectives, features, stack, Mermaid architecture + ER diagrams, setup, security, and limits.
 - **Use:** Displayed automatically as the landing page of `github.com/Bhumika197/TicketRaiser`.
-- **Test:** Verified Mermaid diagrams, paths, counts (`10,000` rows, `52` tests), and commands match code.
+- **Test:** Verified Mermaid diagrams, paths, counts (`10,000` rows, `56` tests), and commands match code.
 - **Standout:** Candidly documents real dataset duplication (99.99% templates) and free-tier trade-offs.
 
 ## `requirements.txt`
@@ -77,7 +77,7 @@ Every file in this repository explained in **exactly 5 lines**: **Why**, **What*
 ## `app/embeddings.py`
 - **Why:** Converts tickets and help docs into comparable 384-dim vectors without PyTorch.
 - **What:** Lazy singleton `TextEmbedding`, `chunk_text()`, `chunk_ticket_text()`, and `build_ticket_embedding_text()`.
-- **Use:** Shared by live ticket CRUD, semantic search, RAG, KB manager, and mirrors Colab.
+- **Use:** Shared by live ticket CRUD, semantic search, RAG, KB manager, and `scripts/load_and_embed.py`.
 - **Test:** Verified in `tests/test_chunking.py` (384-dim float32, norm `1.0`, overlap check).
 - **Standout:** Keeps normal tickets as 1 vector and only splits tickets exceeding the 256-token safe budget.
 
@@ -172,12 +172,12 @@ Every file in this repository explained in **exactly 5 lines**: **Why**, **What*
 - **Test:** Live RAG query for password + MFA retrieved and cited chunks `0` and `1` (`sim=0.674`).
 - **Standout:** Includes P1 outage escalation rules that align directly with Incident Radar alerts.
 
-## `notebooks/load_and_embed.ipynb`
-- **Why:** Keeps heavy bulk embedding (10k–100k rows) in the cloud so a low-powered laptop stays fast.
-- **What:** 9-cell Colab notebook using Colab Secrets, Kaggle download, real column inspection, and Neon batch load.
-- **Use:** Run once in Google Colab; the live app never connects to Colab afterward.
-- **Test:** All 9 cells syntax-checked; Cells 1–8 executed live to load `10,000` rows (`43 MB`).
-- **Standout:** Safety gate refused to guess column names and caught 99.99% duplicate resolution templates first.
+## `scripts/load_and_embed.py`
+- **Why:** Runs bulk CSV inspection, embedding, and loading locally in pure Python with zero Colab dependency.
+- **What:** Streaming `csv.DictReader` loader with `--inspect-only`, `--column-map`, `--limit`, `--full`, and DB size checks.
+- **Use:** Run `python scripts/load_and_embed.py --csv path/to/tickets.csv --limit 10000` for any new CSV dataset.
+- **Test:** Verified in `tests/test_loader.py` (`4` passing unit tests covering inspection, mapping, batching, and dedupe).
+- **Standout:** Reuses `app/embeddings.py` and `is_meaningful_resolution()` directly so bulk and live indexing stay identical.
 
 ## `scripts/init_db.py`
 - **Why:** Provides one repeatable command to bootstrap Neon PostgreSQL from scratch.
@@ -197,33 +197,40 @@ Every file in this repository explained in **exactly 5 lines**: **Why**, **What*
 - **Why:** Guarantees ticket and document chunking never silently truncates text past model token limits.
 - **What:** 5 unit tests covering single-vector short tickets, overlap math, edge cases, formatting, and live FastEmbed.
 - **Use:** Run via `pytest tests/test_chunking.py -v`.
-- **Test:** All 5 tests passing in the `52 passed` suite.
+- **Test:** All 5 tests passing in the `56 passed` suite.
 - **Standout:** Actually executes real FastEmbed ONNX inference to prove `shape=(384,)` and unit L2 norm.
 
 ## `tests/test_kb_and_pagination.py`
 - **Why:** Protects new KB ingestion, SQL `OFFSET` pagination, and persisted AI reply logging from regressions.
 - **What:** 4 mocked unit tests for filename normalization, chunking, `LIMIT/OFFSET`, and `ai_reply` history rows.
 - **Use:** Run via `pytest tests/test_kb_and_pagination.py -v`.
-- **Test:** All 4 tests passing in the `52 passed` suite.
+- **Test:** All 4 tests passing in the `56 passed` suite.
 - **Standout:** Asserts exact SQL clauses (`LIMIT %s OFFSET %s`, `'ai_reply'`) without touching production rows.
+
+## `tests/test_loader.py`
+- **Why:** Verifies local bulk CSV inspection, column validation, and safe Neon batch loading without Colab.
+- **What:** 4 unit tests covering status/priority parsing, missing-column checks, verified-solution flags, and mocked batch upserts.
+- **Use:** Run via `pytest tests/test_loader.py -v`.
+- **Test:** All 4 tests passing in the `56 passed` suite.
+- **Standout:** Confirms `"closed without further action"` rows are never flagged as `has_verified_solution=True`.
 
 ## `tests/test_radar.py`
 - **Why:** Proves Incident Radar groups by true vector meaning and keeps demo seeding/cleanup safe.
 - **What:** 6 unit tests covering cosine clustering, `min_tickets`, idempotent seeding, demo-only cleanup, and SBS.
 - **Use:** Run via `pytest tests/test_radar.py -v`.
-- **Test:** All 6 tests passing in the `52 passed` suite.
+- **Test:** All 6 tests passing in the `56 passed` suite.
 - **Standout:** Explicitly tests orthogonal vectors sharing a `product_area` do **not** falsely cluster together.
 
 ## `tests/test_rag.py`
 - **Why:** Guarantees grounded citations, `not found` blocking, and crash-free LLM fallback behavior.
 - **What:** 7 unit tests for threshold gate, empty queries, citations prompt, 429 errors, missing keys, and Groq fallback.
 - **Use:** Run via `pytest tests/test_rag.py -v`.
-- **Test:** All 7 tests passing in the `52 passed` suite.
+- **Test:** All 7 tests passing in the `56 passed` suite.
 - **Standout:** Verifies the LLM function is literally **never called** when similarity falls below threshold.
 
 ## `tests/test_tickets.py`
 - **Why:** Prevents broken ticket workflows, bad IDs, or junk Self-Learning resolution notes from entering RAG.
 - **What:** 30 parametrized unit tests for valid/blocked status jumps, ID parsing, resolution validation, and CRUD.
 - **Use:** Run via `pytest tests/test_tickets.py -v`.
-- **Test:** All 30 tests passing in the `52 passed` suite.
+- **Test:** All 30 tests passing in the `56 passed` suite.
 - **Standout:** Exhaustively verifies every illegal status jump and placeholder fix (`"ok"`, `"fixed"`, `"no response"`).
